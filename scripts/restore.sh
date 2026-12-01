@@ -16,7 +16,14 @@ read -r -p "Type RESTORE to continue: " answer
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 tar -tzf "$ARCHIVE" >/dev/null || die "invalid config archive"
-tar -xzf "$ARCHIVE" -C "$tmp"
+# Reject absolute paths, parent traversal and links before extracting an archive.
+if tar -tzf "$ARCHIVE" | awk 'BEGIN{bad=0} /^\//{bad=1} {n=split($0,a,"/"); for(i=1;i<=n;i++) if(a[i]=="..") bad=1} END{exit bad?0:1}'; then
+  die "config archive contains an unsafe path"
+fi
+if tar -tvzf "$ARCHIVE" | awk 'substr($0,1,1)=="l" || substr($0,1,1)=="h" {bad=1} END{exit bad?0:1}'; then
+  die "config archive contains links; refusing extraction"
+fi
+tar --no-same-owner --no-same-permissions -xzf "$ARCHIVE" -C "$tmp"
 [[ -f "$tmp/config/.env" && -f "$tmp/config/compose.yaml" && -f "$tmp/config/etc/ppanel.yaml" ]] || die "archive missing required config files"
 # Validate the PostgreSQL custom-format dump before stopping services.
 docker run --rm --network host -v "$DUMP:/backup.dump:ro" postgres:16.16 pg_restore --list /backup.dump >/dev/null || die "invalid PostgreSQL dump"
