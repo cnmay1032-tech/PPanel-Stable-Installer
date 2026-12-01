@@ -90,7 +90,13 @@ jobs:
             'PPANEL_REDIS=redis://:ci-redis-password-change-me@redis:6379/0' \
             'PPANEL_SERVER_IMAGE=ppanel-server:2.1.0' > .env
           mkdir -p etc web/admin web/user
-          touch etc/ppanel.yaml
+          cat > etc/ppanel.yaml <<'EOF'
+          AllowedOrigins:
+            - "https://admin.258158.xyz"
+            - "https://jokercloud.258158.xyz"
+          JwtAuth:
+            AccessSecret: ""
+          EOF
           sudo chown 65532:65532 etc/ppanel.yaml
           sudo chmod 600 etc/ppanel.yaml
       - name: Start backend with PostgreSQL and Redis
@@ -104,6 +110,9 @@ jobs:
           done
           test "$ready" -eq 1
           curl -fsS http://127.0.0.1:8080/healthz >/dev/null
+          grep -q 'https://admin.258158.xyz' etc/ppanel.yaml
+          grep -q 'https://jokercloud.258158.xyz' etc/ppanel.yaml
+          grep -Eq 'AccessSecret: .{16,}' etc/ppanel.yaml
           docker compose ps
       - name: Download and checksum official frontend 1.25.1
         run: |
