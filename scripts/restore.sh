@@ -18,20 +18,7 @@ trap 'rm -rf "$tmp"' EXIT
 tar -tzf "$ARCHIVE" >/dev/null || die "invalid config archive"
 tar -xzf "$ARCHIVE" -C "$tmp"
 [[ -f "$tmp/config/.env" && -f "$tmp/config/compose.yaml" && -f "$tmp/config/etc/ppanel.yaml" ]] || die "archive missing required config files"
-cd "$INSTALL_DIR"
-docker compose down
-cp "$DUMP" "$tmp/restore.dump"
-# Restore with a clean database; Postgres must be running before pg_restore.
-docker compose up -d postgres
-for i in $(seq 1 60); do
-  docker compose exec -T postgres pg_isready -U ppanel -d ppanel >/dev/null 2>&1 && break
-  sleep 2
-done
-docker compose exec -T postgres pg_isready -U ppanel -d ppanel >/dev/null 2>&1 || die "PostgreSQL did not become ready"
-docker compose exec -T postgres dropdb -U ppanel --if-exists ppanel
-docker compose exec -T postgres createdb -U ppanel -O ppanel ppanel
-docker compose exec -T postgres pg_restore -U ppanel -d ppanel --no-owner --no-privileges < "$tmp/restore.dump"
-# Only replace config after the database restore succeeds.
+# Replace the deployment metadata first so the database is restored using the backup's credentials and image configuration.
 cp "$tmp/config/.env" "$INSTALL_DIR/.env"
 cp "$tmp/config/compose.yaml" "$INSTALL_DIR/compose.yaml"
 cp "$tmp/config/Caddyfile" "$INSTALL_DIR/Caddyfile"
@@ -41,5 +28,16 @@ cp -a "$tmp/config/web" "$INSTALL_DIR/web"
 chmod 600 "$INSTALL_DIR/.env" "$INSTALL_DIR/etc/ppanel.yaml"
 chown 65532:65532 "$INSTALL_DIR/etc/ppanel.yaml"
 cd "$INSTALL_DIR"
+docker compose down
+docker compose up -d postgres
+ready=0
+for i in $(seq 1 60); do
+  if docker compose exec -T postgres pg_isready -U ppanel -d ppanel >/dev/null 2>&1; then ready=1; break; fi
+  sleep 2
+done
+[[ "$ready" -eq 1 ]] || die "PostgreSQL did not become ready"
+docker compose exec -T postgres dropdb -U ppanel --if-exists ppanel
+docker compose exec -T postgres createdb -U ppanel -O ppanel ppanel
+docker compose exec -T postgres pg_restore -U ppanel -d ppanel --no-owner --no-privileges < "$tmp/restore.dump"
 docker compose up -d
 echo "Restore commands completed. Verify /readyz, Caddy TLS, admin login and critical business workflows before returning service to users."
