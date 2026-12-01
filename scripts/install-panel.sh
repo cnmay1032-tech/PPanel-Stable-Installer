@@ -50,8 +50,19 @@ command -v openssl >/dev/null || { apt-get update; apt-get install -y openssl; }
 command -v tar >/dev/null || { apt-get update; apt-get install -y tar; }
 command -v docker >/dev/null || { apt-get update; apt-get install -y ca-certificates curl; curl -fsSL https://get.docker.com | sh; }
 docker compose version >/dev/null 2>&1 || die "需要 Docker Compose v2"
+command -v getent >/dev/null || die "缺少 getent 命令"
+for host in "admin.$DOMAIN" "user.$DOMAIN" "api.$DOMAIN"; do
+  getent ahosts "$host" >/dev/null || die "$host 尚未解析，请先设置 DNS A/AAAA 记录"
+done
+if command -v ss >/dev/null 2>&1; then
+  for port in 80 443; do
+    if ss -ltnH "sport = :$port" | grep -q .; then die "端口 $port 已被占用，请先释放该端口"; fi
+  done
+fi
 if [[ -e "$INSTALL_DIR/compose.yaml" || -e "$INSTALL_DIR/.env" ]]; then die "$INSTALL_DIR 已存在部署文件；为防覆盖停止安装"; fi
 
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 mkdir -p "$INSTALL_DIR"/{etc,web/admin,web/user}
 cd "$INSTALL_DIR"
 DB_PASSWORD="$(openssl rand -hex 24)"
@@ -67,11 +78,14 @@ chmod 600 .env
 
 curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
 curl -fsSL "$BASE_URL/Caddyfile" -o Caddyfile
-curl -fsSL "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web.tar.gz" -o /tmp/ppanel-admin.tar.gz
-curl -fsSL "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web.tar.gz" -o /tmp/ppanel-user.tar.gz
-tar -xzf /tmp/ppanel-admin.tar.gz -C web/admin
-tar -xzf /tmp/ppanel-user.tar.gz -C web/user
-rm -f /tmp/ppanel-admin.tar.gz /tmp/ppanel-user.tar.gz
+curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web.tar.gz" -o "$TMP_DIR/admin.tar.gz" || die "无法下载官方管理端 $FRONTEND_VERSION 发布包"
+curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web.tar.gz" -o "$TMP_DIR/user.tar.gz" || die "无法下载官方用户端 $FRONTEND_VERSION 发布包"
+tar -tzf "$TMP_DIR/admin.tar.gz" >/dev/null || die "管理端发布包损坏"
+tar -tzf "$TMP_DIR/user.tar.gz" >/dev/null || die "用户端发布包损坏"
+tar -xzf "$TMP_DIR/admin.tar.gz" -C web/admin
+tar -xzf "$TMP_DIR/user.tar.gz" -C web/user
+[[ -s web/admin/index.html && -s web/user/index.html ]] || die "前端发布包缺少 index.html，停止部署"
+
 
 touch etc/ppanel.yaml
 chown 65532:65532 etc/ppanel.yaml
@@ -79,15 +93,31 @@ chmod 600 etc/ppanel.yaml
 cat > Caddyfile <<EOF
 $ADMIN_DOMAIN {
   encode zstd gzip
-  handle /v1/* { reverse_proxy ppanel:8080 }
-  handle /v2/* { reverse_proxy ppanel:8080 }
-  handle { root * /srv/ppanel/web/admin; try_files {path} /index.html; file_server }
+  handle /v1/* {
+    reverse_proxy ppanel:8080
+  }
+  handle /v2/* {
+    reverse_proxy ppanel:8080
+  }
+  handle {
+    root * /srv/ppanel/web/admin
+    try_files {path} /index.html
+    file_server
+  }
 }
 $USER_DOMAIN {
   encode zstd gzip
-  handle /v1/* { reverse_proxy ppanel:8080 }
-  handle /v2/* { reverse_proxy ppanel:8080 }
-  handle { root * /srv/ppanel/web/user; try_files {path} /index.html; file_server }
+  handle /v1/* {
+    reverse_proxy ppanel:8080
+  }
+  handle /v2/* {
+    reverse_proxy ppanel:8080
+  }
+  handle {
+    root * /srv/ppanel/web/user
+    try_files {path} /index.html
+    file_server
+  }
 }
 $API_DOMAIN {
   encode zstd gzip
