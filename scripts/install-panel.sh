@@ -8,30 +8,11 @@ die(){ echo "错误：$*" >&2; exit 1; }
 [[ "${ID:-}" == debian && ( "${VERSION_ID%%.*}" == 12 || "${VERSION_ID%%.*}" == 13 ) ]] || die "仅支持 Debian 12 / Debian 13"
 [[ "$(uname -m)" == x86_64 || "$(uname -m)" == aarch64 ]] || die "当前架构仅支持 amd64 / arm64"
 
-echo "========== PPanel 完整面板安装 =========="
-echo "后端版本："
-echo "1) LTS（官方固定稳定通道，默认）"
-echo "2) Latest（最新正式版）"
-echo "3) Beta（测试版，不建议生产）"
-echo "4) Nightly（每日开发构建，不建议生产）"
-echo "5) 自定义后端标签"
-read -r -p "请选择后端通道 [1]: " choice
-case "${choice:-1}" in
-  1) SERVER_TAG=lts ;;
-  2) SERVER_TAG=latest ;;
-  3) SERVER_TAG=beta ;;
-  4) SERVER_TAG=nightly ;;
-  5) read -r -p "输入后端镜像标签: " SERVER_TAG; [[ "$SERVER_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || die "标签格式无效" ;;
-  *) die "无效选项" ;;
-esac
-
-echo
-echo "前端使用官方 frontend Release 的静态构建包（管理端 + 用户端）"
-read -r -p "前端版本 [v1.24.0]: " FRONTEND_VERSION
-FRONTEND_VERSION="${FRONTEND_VERSION:-v1.24.0}"
-[[ "$FRONTEND_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || die "前端版本格式无效"
-FRONTEND_VERSION="${FRONTEND_VERSION#v}"
-FRONTEND_VERSION="v$FRONTEND_VERSION"
+echo "========== PPanel 生产稳定版安装 =========="
+SERVER_TAG=lts
+FRONTEND_VERSION=v1.24.0
+echo "后端固定使用官方 LTS 通道；前端固定使用官方正式版 $FRONTEND_VERSION。"
+echo "生产模式不开放 latest、beta、nightly 或自定义版本。"
 
 echo
 read -r -p "主域名（例如 example.com，需已解析到本服务器）: " DOMAIN
@@ -78,8 +59,8 @@ chmod 600 .env
 
 curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
 curl -fsSL "$BASE_URL/Caddyfile" -o Caddyfile
-curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web.tar.gz" -o "$TMP_DIR/admin.tar.gz" || die "无法下载官方管理端 $FRONTEND_VERSION 发布包"
-curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web.tar.gz" -o "$TMP_DIR/user.tar.gz" || die "无法下载官方用户端 $FRONTEND_VERSION 发布包"
+curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o "$TMP_DIR/admin.tar.gz" || die "无法下载官方管理端 $FRONTEND_VERSION 发布包"
+curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o "$TMP_DIR/user.tar.gz" || die "无法下载官方用户端 $FRONTEND_VERSION 发布包"
 tar -tzf "$TMP_DIR/admin.tar.gz" >/dev/null || die "管理端发布包损坏"
 tar -tzf "$TMP_DIR/user.tar.gz" >/dev/null || die "用户端发布包损坏"
 tar -xzf "$TMP_DIR/admin.tar.gz" -C web/admin
@@ -100,7 +81,7 @@ $ADMIN_DOMAIN {
     reverse_proxy ppanel:8080
   }
   handle {
-    root * /srv/ppanel/web/admin
+    root * /srv/ppanel/admin
     try_files {path} /index.html
     file_server
   }
@@ -114,7 +95,7 @@ $USER_DOMAIN {
     reverse_proxy ppanel:8080
   }
   handle {
-    root * /srv/ppanel/web/user
+    root * /srv/ppanel/user
     try_files {path} /index.html
     file_server
   }
