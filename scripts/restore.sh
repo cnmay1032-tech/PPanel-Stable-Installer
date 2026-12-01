@@ -19,7 +19,7 @@ tar -tzf "$ARCHIVE" >/dev/null || die "invalid config archive"
 tar -xzf "$ARCHIVE" -C "$tmp"
 [[ -f "$tmp/config/.env" && -f "$tmp/config/compose.yaml" && -f "$tmp/config/etc/ppanel.yaml" ]] || die "archive missing required config files"
 # Validate the PostgreSQL custom-format dump before stopping services.
-docker run --rm --network host -v "$DUMP:/backup.dump:ro" postgres:16 pg_restore --list /backup.dump >/dev/null || die "invalid PostgreSQL dump"
+docker run --rm --network host -v "$DUMP:/backup.dump:ro" postgres:16.16 pg_restore --list /backup.dump >/dev/null || die "invalid PostgreSQL dump"
 cp "$DUMP" "$tmp/restore.dump"
 cd "$INSTALL_DIR"
 docker compose down
