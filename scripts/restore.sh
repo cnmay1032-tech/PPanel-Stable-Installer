@@ -51,4 +51,4 @@ cp -a "$tmp/config/web" "$INSTALL_DIR/web"
 chmod 600 "$INSTALL_DIR/.env" "$INSTALL_DIR/etc/ppanel.yaml"
 chown 65532:65532 "$INSTALL_DIR/etc/ppanel.yaml"
 docker compose up -d
-echo "Restore commands completed. Original database retained as $old_db. Verify /readyz, Caddy TLS, admin login and critical business workflows before returning service to users." Verify /readyz, Caddy TLS, admin login and critical business workflows before returning service to users."
+echo "Restore commands completed. Original database retained as $old_db. Verify /readyz, Caddy TLS, admin login and critical business workflows before returning service to users."
