@@ -14,11 +14,13 @@ Debian 12 / Debian 13 中文安装器，适配官方新版独立前后端架构�
 
 ## 安装
 
-将主域名的 A/AAAA 记录解析到服务器，开放公网 TCP 80/443，并准备三个子域名：
+将以下三个域名的 A/AAAA 记录解析到新服务器的公网 IP，开放公网 TCP 80/443：
 
-- `admin.example.com`
-- `user.example.com`
-- `api.example.com`
+- 管理端：`admin.258158.xyz`
+- API：`api.258158.xyz`
+- 用户登录面板：`jokercloud.258158.xyz`
+
+安装器会按以上域名生成 Caddy 站点配置并自动申请 HTTPS 证书。请确保三个域名均解析正确，且没有代理/CDN 配置阻止 ACME HTTP-01 验证。
 
 执行：
 
