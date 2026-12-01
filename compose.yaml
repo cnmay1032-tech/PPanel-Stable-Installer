@@ -7,41 +7,43 @@ services:
       POSTGRES_DB: ppanel
       POSTGRES_USER: ppanel
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes: [postgres-data:/var/lib/postgresql/data]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ppanel -d ppanel"]
       interval: 10s
       timeout: 5s
       retries: 10
     networks: [ppanel-net]
+
   redis:
     image: redis:7-alpine
     container_name: ppanel-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
-    volumes: [redis-data:/data]
+    volumes:
+      - redis-data:/data
     healthcheck:
-      test: ["CMD-SHELL", 'redis-cli -a "$REDIS_PASSWORD" ping | grep -q PONG']
+      test: ["CMD-SHELL", 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG']
       interval: 10s
       timeout: 5s
       retries: 10
     networks: [ppanel-net]
+
   ppanel:
     image: ppanel/ppanel-server:${PPANEL_SERVER_TAG:-lts}
     container_name: ppanel-server
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
     environment:
       PPANEL_DB: ${PPANEL_DB:?Set PPANEL_DB in .env}
       PPANEL_REDIS: ${PPANEL_REDIS:?Set PPANEL_REDIS in .env}
-    ports: ["8080:8080"]
-    volumes: ["./etc/ppanel.yaml:/app/etc/ppanel.yaml"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./etc/ppanel.yaml:/app/etc/ppanel.yaml
     healthcheck:
       test: ["CMD", "/app/ppanel", "healthcheck"]
       interval: 30s
@@ -50,9 +52,29 @@ services:
       start_period: 30s
     stop_grace_period: 20s
     networks: [ppanel-net]
+
+  caddy:
+    image: caddy:2
+    container_name: ppanel-caddy
+    restart: unless-stopped
+    depends_on: [ppanel]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/ppanel:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [ppanel-net]
+
 networks:
   ppanel-net:
     driver: bridge
+
 volumes:
   postgres-data:
   redis-data:
+  caddy-data:
+  caddy-config:
