@@ -18,14 +18,13 @@ echo "前端固定版本：$FRONTEND_VERSION（校验官方 Release SHA-256）"
 echo "不使用 latest、beta、nightly 或滚动标签。"
 
 echo
-read -r -p "主域名（例如 example.com，需已解析到本服务器）: " DOMAIN
-[[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "域名格式无效"
-ADMIN_DOMAIN="admin.$DOMAIN"
-USER_DOMAIN="user.$DOMAIN"
-API_DOMAIN="api.$DOMAIN"
+# 用户指定的三个独立站点域名：管理端、API、用户登录面板
+ADMIN_DOMAIN="admin.258158.xyz"
+API_DOMAIN="api.258158.xyz"
+USER_DOMAIN="jokercloud.258158.xyz"
 echo "管理端：https://$ADMIN_DOMAIN"
-echo "用户端：https://$USER_DOMAIN"
 echo "API：https://$API_DOMAIN"
+echo "用户登录面板：https://$USER_DOMAIN"
 read -r -p "确认开始安装？[y/N] " confirm
 [[ "$confirm" =~ ^[Yy]$ ]] || exit 0
 
