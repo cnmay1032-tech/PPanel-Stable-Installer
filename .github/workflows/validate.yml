@@ -148,10 +148,10 @@ jobs:
           sudo bash -c "cd '$GITHUB_WORKSPACE/backups' && sha256sum -c ./*.sha256"
           dump="$(sudo find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.dump' -print -quit)"
           archive="$(sudo find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.tar.gz' -print -quit)"
-          test -s "$dump" && test -s "$archive"
+          sudo test -s "$dump" && sudo test -s "$archive"
           docker compose -f "$GITHUB_WORKSPACE/compose.yaml" exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c 'DROP TABLE ci_restore_probe;'
           printf 'RESTORE\n' | sudo env PPANEL_INSTALL_DIR="$GITHUB_WORKSPACE" bash "$GITHUB_WORKSPACE/scripts/restore.sh" "$dump" "$archive"
-          docker compose -f "$GITHUB_WORKSPACE/compose.yaml" exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "SELECT value FROM ci_restore_probe WHERE value='backup-restore-ok';"
+          sudo docker compose -f "$GITHUB_WORKSPACE/compose.yaml" exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "SELECT value FROM ci_restore_probe WHERE value='backup-restore-ok';"
           ready=0
           for attempt in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8080/readyz >/dev/null; then ready=1; break; fi
