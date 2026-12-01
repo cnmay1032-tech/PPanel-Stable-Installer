@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,9 +38,35 @@ jobs:
           EOF
           docker compose config --quiet
 
-  integration-smoke:
+  debian-shell-compatibility:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: ["12", "13"]
+    container: debian:${{ matrix.debian }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install validation tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y bash shellcheck
+      - name: Validate installer scripts on Debian
+        run: |
+          bash -n install.sh scripts/install-panel.sh scripts/backup.sh scripts/restore.sh
+          shellcheck -x install.sh scripts/install-panel.sh scripts/backup.sh scripts/restore.sh
+
+  integration-and-recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            architecture: amd64
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Prepare isolated integration environment
@@ -50,7 +77,7 @@ jobs:
             'PPANEL_DB=postgres://ppanel:ci-postgres-password-change-me@postgres:5432/ppanel?sslmode=disable' \
             'PPANEL_REDIS=redis://:ci-redis-password-change-me@redis:6379/0' \
             'PPANEL_SERVER_TAG=1.21.7' > .env
-          mkdir -p etc
+          mkdir -p etc web/admin web/user
           touch etc/ppanel.yaml
           sudo chown 65532:65532 etc/ppanel.yaml
           sudo chmod 600 etc/ppanel.yaml
@@ -66,9 +93,76 @@ jobs:
           test "$ready" -eq 1
           curl -fsS http://127.0.0.1:8080/healthz >/dev/null
           docker compose ps
+      - name: Download and verify official frontend release assets
+        env:
+          FRONTEND_VERSION: v1.24.0
+          ADMIN_SHA256: be51d988e65354faae6ec2e80c2c7232626289f12f5fc9b19d5b694d43930094
+          USER_SHA256: 63ce0ff391b664c8213aca48674fbb41ef0c17f2e3a26a39f6e63bce46ce9810
+        run: |
+          mkdir -p /tmp/ppanel-assets
+          curl -fL --retry 3 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o /tmp/ppanel-assets/admin.tar.gz
+          curl -fL --retry 3 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o /tmp/ppanel-assets/user.tar.gz
+          printf '%s  %s\n' "$ADMIN_SHA256" /tmp/ppanel-assets/admin.tar.gz | sha256sum -c -
+          printf '%s  %s\n' "$USER_SHA256" /tmp/ppanel-assets/user.tar.gz | sha256sum -c -
+          for archive in /tmp/ppanel-assets/admin.tar.gz /tmp/ppanel-assets/user.tar.gz; do
+            tar -tzf "$archive" >/dev/null
+            if tar -tzf "$archive" | awk 'BEGIN{bad=0} /^\//{bad=1} {n=split($0,a,"/"); for(i=1;i<=n;i++) if(a[i]=="..") bad=1} END{exit bad?0:1}'; then
+              echo "Unsafe path in $archive" >&2
+              exit 1
+            fi
+          done
+          tar -xzf /tmp/ppanel-assets/admin.tar.gz -C web/admin
+          tar -xzf /tmp/ppanel-assets/user.tar.gz -C web/user
+          test -s web/admin/index.html
+          test -s web/user/index.html
+      - name: Verify Caddy domain routing and frontend delivery
+        run: |
+          cat > Caddyfile <<'EOF'
+          admin.258158.xyz:80 {
+            root * /srv/ppanel/admin
+            try_files {path} /index.html
+            file_server
+          }
+          jokercloud.258158.xyz:80 {
+            root * /srv/ppanel/user
+            try_files {path} /index.html
+            file_server
+          }
+          api.258158.xyz:80 {
+            reverse_proxy ppanel:8080
+          }
+          EOF
+          docker compose up -d caddy
+          for attempt in $(seq 1 30); do
+            if curl -fsS -H 'Host: admin.258158.xyz' http://127.0.0.1/ -o /tmp/admin.html; then break; fi
+            sleep 2
+          done
+          cmp web/admin/index.html /tmp/admin.html
+          curl -fsS -H 'Host: jokercloud.258158.xyz' http://127.0.0.1/ -o /tmp/user.html
+          cmp web/user/index.html /tmp/user.html
+          curl -fsS -H 'Host: api.258158.xyz' http://127.0.0.1/healthz >/dev/null
+      - name: Exercise backup, checksum and database restore
+        run: |
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c 'CREATE TABLE ci_restore_probe (value text NOT NULL); INSERT INTO ci_restore_probe VALUES (\x27backup-restore-ok\x27);'
+          sudo env PPANEL_INSTALL_DIR="$GITHUB_WORKSPACE" PPANEL_BACKUP_DIR="$GITHUB_WORKSPACE/backups" bash scripts/backup.sh
+          cd backups
+          sha256sum -c ./*.sha256
+          dump="$(find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.dump' -print -quit)"
+          archive="$(find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -s "$dump" && test -s "$archive"
+          docker compose -f "$GITHUB_WORKSPACE/compose.yaml" exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c 'DROP TABLE ci_restore_probe;'
+          printf 'RESTORE\n' | sudo env PPANEL_INSTALL_DIR="$GITHUB_WORKSPACE" bash "$GITHUB_WORKSPACE/scripts/restore.sh" "$dump" "$archive"
+          docker compose -f "$GITHUB_WORKSPACE/compose.yaml" exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "SELECT value FROM ci_restore_probe WHERE value='backup-restore-ok';"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/readyz >/dev/null; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" -eq 1
       - name: Collect service logs on failure
         if: failure()
-        run: docker compose logs --no-color --tail=200
+        run: docker compose logs --no-color --tail=250
       - name: Tear down isolated test data
         if: always()
         run: docker compose down -v
+
