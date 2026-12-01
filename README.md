@@ -2,53 +2,51 @@
 
 Debian 12 / Debian 13 中文完整面板安装器，适配官方新版独立前后端架构。
 
-## 功能
+## 当前固定组件版本
 
-- 官方后端 Docker 镜像：生产模式固定 LTS，不允许滚动/预发布通道
-- 官方前端 Release：分别下载管理端和用户端静态发布包
-- PostgreSQL 16 + Redis 7，自动生成随机凭据
-- Caddy 反向代理，自动申请和续期 HTTPS 证书
-- 管理端、用户端、API 分别使用 admin./user./api. 子域名
-- 后端 /readyz 就绪检查；数据库与 Redis 不对公网发布
-- 支持 Debian 12/13，amd64/arm64
+- 后端：`ppanel/ppanel-server:1.21.7`。官方 backend README 明确说明 Docker 的 `lts` 标签固定指向 1.21.7；安装器使用明确版本标签，避免依赖可移动标签。
+- 前端：官方 `perfect-panel/frontend` Release `v1.24.0`，使用管理端和用户端的 `with-api` 构建包。
+- 数据库：PostgreSQL 16。
+- 缓存：Redis 7。
+- 反向代理和 HTTPS：Caddy 2。
+
+前后端版本均为正式发布版本，但上游没有提供逐版本兼容矩阵。因此本仓库不能仅凭版本号宣称组合已获官方兼容认证；必须通过预生产环境的登录、管理、用户、订阅、支付、节点、邮件等实际业务验收。
 
 ## 安装
 
-先将主域名的 A/AAAA 记录解析到服务器，并确保 80/443 端口可从公网访问。需要配置三个子域名：
-- admin.example.com
-- user.example.com
-- api.example.com
+先将主域名的 A/AAAA 记录解析到服务器，并确保 80/443 端口可从公网访问。安装器会使用三个子域名：
+
+- `admin.example.com`
+- `user.example.com`
+- `api.example.com`
 
 然后执行：
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cnmay1032-tech/PPanel-Stable-Installer/main/install.sh | sudo bash
 ```
 
-生产安装器固定使用后端 LTS 通道及前端官方正式版 v1.24.0，不开放 Beta、Nightly、Latest 或自定义版本选择。官方目前未发布可供我们据以声明兼容的前后端逐版本矩阵，因此即使两者均为正式版，也必须先通过预生产环境验收，才能认定为本项目支持的生产组合。
+安装器会校验 Debian 12/13、amd64/arm64、DNS 解析、端口占用、前端发布包 SHA-256，并在启动前执行 `docker compose config --quiet`。数据库和 Redis 不发布公网端口，后端只绑定到本机回环地址。
 
-## 组件版本来源
+## API 路由说明
 
-- 后端镜像通道：官方 backend 项目说明 LTS 固定在 1.21.7；stable latest 使用 latest 标签。生产安装器不使用 Beta/Nightly/Latest。LTS 标签本身仍由上游维护，正式升级前需要先在预生产环境测试并备份数据库。
-- 前端静态包：官方 frontend Releases 的 ppanel-admin-web.tar.gz 与 ppanel-user-web.tar.gz。下载后会检查压缩包及 index.html。
-- 安装器使用官方带 /api 前缀的前端发布包，并由反向代理将 API 请求转发到后端。
+官方前端分离部署文档说明，新版前端使用后端的 `/v1`、`/v2` 路由；带 `/api` 前缀的构建包需要由反向代理去掉 `/api` 前缀。因此 Caddy 对 `/api/*` 使用 `handle_path` 转发，令 `/api/v1/...` 到达后端时成为 `/v1/...`，`/api/v2/...` 同理。管理端、用户端和 API 子域名均配置了此规则。
 
-## 目录与运维
+## 运维目录
 
-默认安装目录：/opt/ppanel
+默认安装目录：`/opt/ppanel`
 
 ```bash
 cd /opt/ppanel
 docker compose ps
 docker compose logs -f ppanel
 docker compose logs -f caddy
-docker compose pull && docker compose up -d
 ```
 
-敏感文件 .env 与 etc/ppanel.yaml 请勿公开。数据库和 Redis 数据位于 Docker named volumes。升级前必须备份数据库；官方说明数据库迁移执行后不支持直接降级，回滚需恢复备份。
+敏感文件 `.env` 和 `etc/ppanel.yaml` 不要公开。数据库和 Redis 数据位于 Docker named volumes。
 
-## 重要
+## 生产状态声明
 
-- 需要三个子域名 DNS 记录都正确指向本服务器。
-- Caddy 自动 HTTPS 需要公网可访问 80/443；不要提前让其他服务占用这两个端口。
-- 安装器会预检三个子域名的 DNS、80/443 端口占用及前端发布包完整性。
-- 当前配置仍处于候选阶段：未完成真实 Debian 12/13 端到端测试、完整业务流程验收、镜像摘要锁定、备份恢复演练及升级/回滚演练。未经这些测试，不应部署到承载真实用户和订单的生产环境。
+**当前仍为生产候选版，不是已验收的生产稳定版。** 尚未完成真实 Debian 12/13 amd64/arm64 的端到端测试、完整业务流程验收、PostgreSQL/Redis/Caddy 镜像摘要锁定、自动化备份与恢复演练、升级/回滚演练。尤其是后端数据库迁移后不能仅靠回退容器镜像完成安全回滚；必须先验证备份恢复流程。
+
+在上述门槛通过之前，不要把它部署到承载真实用户、订单或支付数据的生产服务器。
