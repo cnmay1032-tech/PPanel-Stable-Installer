@@ -1,0 +1,41 @@
+name: Validate installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  static-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell syntax
+        run: |
+          bash -n install.sh
+          bash -n scripts/install-panel.sh
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck
+        run: shellcheck -x install.sh scripts/install-panel.sh
+
+      - name: Validate Compose configuration
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_PASSWORD=ci-placeholder-password
+          REDIS_PASSWORD=ci-placeholder-password
+          PPANEL_DB=postgres://ppanel:ci-placeholder-password@postgres:5432/ppanel?sslmode=disable
+          PPANEL_REDIS=redis://:ci-placeholder-password@redis:6379/0
+          PPANEL_SERVER_TAG=1.21.7
+          EOF
+          docker compose config --quiet
