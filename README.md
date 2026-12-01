@@ -1,23 +1,53 @@
 # PPanel Stable Installer
 
-Debian 12 / Debian 13 中文安装器。默认选择官方后端 LTS 通道。
+Debian 12 / Debian 13 中文完整面板安装器，适配官方新版独立前后端架构。
 
-## 一键运行
+## 功能
+
+- 官方后端 Docker 镜像：LTS（默认）、Latest、Beta、Nightly、自定义标签
+- 官方前端 Release：分别下载管理端和用户端静态发布包
+- PostgreSQL 16 + Redis 7，自动生成随机凭据
+- Caddy 反向代理，自动申请和续期 HTTPS 证书
+- 管理端、用户端、API 分别使用 admin./user./api. 子域名
+- 后端 /readyz 就绪检查；数据库与 Redis 不对公网发布
+- 支持 Debian 12/13，amd64/arm64
+
+## 安装
+
+先将主域名的 A/AAAA 记录解析到服务器，并确保 80/443 端口可从公网访问。需要配置三个子域名：
+- admin.example.com
+- user.example.com
+- api.example.com
+
+然后执行：
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cnmay1032-tech/PPanel-Stable-Installer/main/install.sh | sudo bash
 ```
 
-## 当前范围与重要限制
-首个版本部署官方 PPanel 后端、PostgreSQL 16 和 Redis 7，随机生成数据库/Redis 密码，保存于权限为 600 的 .env，并启用健康检查和持久化数据卷。
+安装器会提示选择后端通道、前端版本和主域名。默认后端 LTS；默认前端版本 v1.24.0（可输入其他正式发布版本）。
 
-**这不是完整前后端 Web 面板安装。** 官方当前采用独立前后端架构；管理端和用户端需要分别构建/部署，并通过 /v1、/v2 路由访问后端。尚未确认有与后端 LTS 同步兼容的前端容器标签，因此不会错误拼接旧的 ppanel-admin-web:latest / ppanel-user-web:latest 镜像。
+## 组件版本来源
 
-## 版本选项
-- LTS：官方后端 LTS 通道（官方后端仓库说明当前固定于 1.21.7）。
-- Latest：官方后端功能线。
-- 自定义：输入官方后端镜像标签。
+- 后端镜像通道：官方 backend 项目说明 LTS 固定在 1.21.7；stable latest 使用 latest 标签。Beta/Nightly 是预发布通道，数据库迁移可能不兼容回滚。
+- 前端静态包：官方 frontend Releases 的 ppanel-admin-web.tar.gz 与 ppanel-user-web.tar.gz。
+- 前端构建默认 API base/prefix 为空，安装器在各自域名代理 /v1、/v2 到后端。
 
-## 管理命令
-在 /opt/ppanel 执行：`docker compose ps`、`docker compose logs -f ppanel`、`docker compose pull && docker compose up -d`。
+## 目录与运维
 
-配置文件：etc/ppanel.yaml；敏感连接信息：.env。请勿公开 .env。生产环境请配置 HTTPS、防火墙并定期备份。
+默认安装目录：/opt/ppanel
+
+```bash
+cd /opt/ppanel
+docker compose ps
+docker compose logs -f ppanel
+docker compose logs -f caddy
+docker compose pull && docker compose up -d
+```
+
+敏感文件 .env 与 etc/ppanel.yaml 请勿公开。数据库和 Redis 数据位于 Docker named volumes。升级前必须备份数据库；官方说明数据库迁移执行后不支持直接降级，回滚需恢复备份。
+
+## 重要
+
+- 需要三个子域名 DNS 记录都正确指向本服务器。
+- Caddy 自动 HTTPS 需要公网可访问 80/443；不要提前让其他服务占用这两个端口。
+- 目前提供完整自动部署配置，但尚未在真实 Debian 12/13 机器上完成端到端实机验证。首次生产部署前建议先在测试机验证。
