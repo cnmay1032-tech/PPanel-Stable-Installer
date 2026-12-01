@@ -77,7 +77,7 @@ jobs:
             'REDIS_PASSWORD=ci-redis-password-change-me' \
             'PPANEL_DB=postgres://ppanel:ci-postgres-password-change-me@postgres:5432/ppanel?sslmode=disable' \
             'PPANEL_REDIS=redis://:ci-redis-password-change-me@redis:6379/0' \
-            'PPANEL_SERVER_IMAGE=ppanel-server:2.1.0' > .env
+            'PPANEL_SERVER_IMAGE=ppanel-server:2.1.0-email-audit.1' > .env
           mkdir -p etc web/admin web/user
           cat > etc/ppanel.yaml <<'EOF'
           AllowedOrigins:
