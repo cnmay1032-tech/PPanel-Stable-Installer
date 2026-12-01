@@ -53,7 +53,7 @@ jobs:
           mkdir -p etc
           touch etc/ppanel.yaml
           sudo chown 65532:65532 etc/ppanel.yaml
-          chmod 600 etc/ppanel.yaml
+          sudo chmod 600 etc/ppanel.yaml
       - name: Start database, cache and PPanel backend
         run: docker compose up -d postgres redis ppanel
       - name: Verify backend readiness and liveness
