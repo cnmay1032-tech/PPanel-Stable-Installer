@@ -20,6 +20,8 @@ services:
     image: redis:7-alpine
     container_name: ppanel-redis
     restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
     volumes:
       - redis-data:/data
@@ -31,7 +33,7 @@ services:
     networks: [ppanel-net]
 
   ppanel:
-    image: ppanel/ppanel-server:${PPANEL_SERVER_TAG:-lts}
+    image: ppanel/ppanel-server:${PPANEL_SERVER_TAG:-1.21.7}
     container_name: ppanel-server
     restart: unless-stopped
     depends_on:
