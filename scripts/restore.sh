@@ -22,7 +22,7 @@ tar -xzf "$ARCHIVE" -C "$tmp"
 cp "$tmp/config/.env" "$INSTALL_DIR/.env"
 cp "$tmp/config/compose.yaml" "$INSTALL_DIR/compose.yaml"
 cp "$tmp/config/Caddyfile" "$INSTALL_DIR/Caddyfile"
-rm -rf "$INSTALL_DIR/etc" "$INSTALL_DIR/web"
+rm -rf "${INSTALL_DIR:?}/etc" "${INSTALL_DIR:?}/web"
 cp -a "$tmp/config/etc" "$INSTALL_DIR/etc"
 cp -a "$tmp/config/web" "$INSTALL_DIR/web"
 chmod 600 "$INSTALL_DIR/.env" "$INSTALL_DIR/etc/ppanel.yaml"
@@ -31,7 +31,7 @@ cd "$INSTALL_DIR"
 docker compose down
 docker compose up -d postgres
 ready=0
-for i in $(seq 1 60); do
+for _ in {1..60}; do
   if docker compose exec -T postgres pg_isready -U ppanel -d ppanel >/dev/null 2>&1; then ready=1; break; fi
   sleep 2
 done
