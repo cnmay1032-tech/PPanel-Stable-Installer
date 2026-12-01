@@ -128,8 +128,12 @@ jobs:
             handle_path /api/* {
               reverse_proxy ppanel:8080
             }
-            handle /v1/* { reverse_proxy ppanel:8080 }
-            handle /v2/* { reverse_proxy ppanel:8080 }
+            handle /v1/* {
+              reverse_proxy ppanel:8080
+            }
+            handle /v2/* {
+              reverse_proxy ppanel:8080
+            }
             handle {
               root * /srv/ppanel/admin
               try_files {path} /index.html
@@ -141,8 +145,12 @@ jobs:
             handle_path /api/* {
               reverse_proxy ppanel:8080
             }
-            handle /v1/* { reverse_proxy ppanel:8080 }
-            handle /v2/* { reverse_proxy ppanel:8080 }
+            handle /v1/* {
+              reverse_proxy ppanel:8080
+            }
+            handle /v2/* {
+              reverse_proxy ppanel:8080
+            }
             handle {
               root * /srv/ppanel/user
               try_files {path} /index.html
