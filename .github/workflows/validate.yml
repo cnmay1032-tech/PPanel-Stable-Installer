@@ -11,10 +11,12 @@ permissions:
   contents: read
 
 env:
-  PPANEL_SERVER_IMAGE: ppanel/ppanel-server:2.1.0
+  BACKEND_VERSION: v2.1.0
   FRONTEND_VERSION: v1.25.1
   ADMIN_SHA256: abcff286901c14c6dd06e6c265e9a0800ed8c266310484338b3eb3c3bf782a70
   USER_SHA256: 5fae1db55cb2d218e7a32da994a73b7b4dd5c50615a4415780bc7e9b3b2841b7
+  BACKEND_AMD64_SHA256: c198ff98947f2ea3ef3e8516afd62758d34a4b6720d7da1a1916ca9cf4a37499
+  BACKEND_ARM64_SHA256: 1111b77f5e8d632846464c8f18d474b7b4d6e4e055810441acefec00c90433422
 
 jobs:
   static-validation:
@@ -33,7 +35,7 @@ jobs:
             'REDIS_PASSWORD=ci-redis-password' \
             'PPANEL_DB=postgres://ppanel:ci-postgres-password@postgres:5432/ppanel?sslmode=disable' \
             'PPANEL_REDIS=redis://:ci-redis-password@redis:6379/0' \
-            'PPANEL_SERVER_IMAGE=ppanel/ppanel-server:2.1.0' > .env
+            'PPANEL_SERVER_IMAGE=ppanel-server:2.1.0' > .env
           docker compose config --quiet
 
   debian-shell-compatibility:
@@ -61,12 +63,24 @@ jobs:
         include:
           - runner: ubuntu-latest
             architecture: amd64
+            backend_sha: c198ff98947f2ea3ef3e8516afd62758d34a4b6720d7da1a1916ca9cf4a37499
           - runner: ubuntu-24.04-arm
             architecture: arm64
+            backend_sha: 1111b77f5e8d632846464c8f18d474b7b4d6e4e055810441acefec00c90433422
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Download official backend binary and build pinned image
+        run: |
+          curl -fL --retry 3 "https://github.com/perfect-panel/backend/releases/download/$BACKEND_VERSION/ppanel-server-linux-${{ matrix.architecture }}.tar.gz" -o /tmp/backend.tar.gz
+          printf '%s  %s\n' "${{ matrix.backend_sha }}" /tmp/backend.tar.gz | sha256sum -c -
+          mkdir -p backend
+          tar -xzf /tmp/backend.tar.gz -C /tmp
+          cp "/tmp/ppanel-server-linux-${{ matrix.architecture }}/ppanel-server" backend/ppanel-server
+          cp -a "/tmp/ppanel-server-linux-${{ matrix.architecture }}/etc" backend/etc
+          chmod 755 backend/ppanel-server
+          docker build --pull -t ppanel-server:2.1.0 .
       - name: Prepare isolated integration deployment
         run: |
           printf '%s\n' \
@@ -74,16 +88,14 @@ jobs:
             'REDIS_PASSWORD=ci-redis-password-change-me' \
             'PPANEL_DB=postgres://ppanel:ci-postgres-password-change-me@postgres:5432/ppanel?sslmode=disable' \
             'PPANEL_REDIS=redis://:ci-redis-password-change-me@redis:6379/0' \
-            'PPANEL_SERVER_IMAGE=ppanel/ppanel-server:2.1.0' > .env
+            'PPANEL_SERVER_IMAGE=ppanel-server:2.1.0' > .env
           mkdir -p etc web/admin web/user
           touch etc/ppanel.yaml
           sudo chown 65532:65532 etc/ppanel.yaml
           sudo chmod 600 etc/ppanel.yaml
-      - name: Pull and start exact backend with PostgreSQL and Redis
-        run: |
-          docker compose pull
-          docker compose up -d postgres redis ppanel
-      - name: Verify readiness, liveness and image version
+      - name: Start backend with PostgreSQL and Redis
+        run: docker compose up -d postgres redis ppanel
+      - name: Verify readiness and liveness
         run: |
           ready=0
           for attempt in $(seq 1 90); do
@@ -93,11 +105,11 @@ jobs:
           test "$ready" -eq 1
           curl -fsS http://127.0.0.1:8080/healthz >/dev/null
           docker compose ps
-      - name: Download and checksum official 1.25.1 frontend assets
+      - name: Download and checksum official frontend 1.25.1
         run: |
           mkdir -p /tmp/ppanel-assets
-          curl -fL --retry 3 "$GITHUB_SERVER_URL/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o /tmp/ppanel-assets/admin.tar.gz
-          curl -fL --retry 3 "$GITHUB_SERVER_URL/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o /tmp/ppanel-assets/user.tar.gz
+          curl -fL --retry 3 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o /tmp/ppanel-assets/admin.tar.gz
+          curl -fL --retry 3 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o /tmp/ppanel-assets/user.tar.gz
           printf '%s  %s\n' "$ADMIN_SHA256" /tmp/ppanel-assets/admin.tar.gz | sha256sum -c -
           printf '%s  %s\n' "$USER_SHA256" /tmp/ppanel-assets/user.tar.gz | sha256sum -c -
           for archive in /tmp/ppanel-assets/admin.tar.gz /tmp/ppanel-assets/user.tar.gz; do
@@ -108,43 +120,44 @@ jobs:
           tar -xzf /tmp/ppanel-assets/user.tar.gz -C web/user
           test -s web/admin/index.html
           test -s web/user/index.html
-      - name: Validate production Caddyfile syntax
+      - name: Validate Caddy production routing syntax
         run: |
           cat > Caddyfile <<'EOF'
           admin.258158.xyz {
             encode zstd gzip
-            handle_path /api/* { reverse_proxy ppanel:8080 }
+            handle_path /api/* {
+              reverse_proxy ppanel:8080
+            }
             handle /v1/* { reverse_proxy ppanel:8080 }
             handle /v2/* { reverse_proxy ppanel:8080 }
-            handle { root * /srv/ppanel/admin; try_files {path} /index.html; file_server }
+            handle {
+              root * /srv/ppanel/admin
+              try_files {path} /index.html
+              file_server
+            }
           }
           jokercloud.258158.xyz {
             encode zstd gzip
-            handle_path /api/* { reverse_proxy ppanel:8080 }
+            handle_path /api/* {
+              reverse_proxy ppanel:8080
+            }
             handle /v1/* { reverse_proxy ppanel:8080 }
             handle /v2/* { reverse_proxy ppanel:8080 }
-            handle { root * /srv/ppanel/user; try_files {path} /index.html; file_server }
+            handle {
+              root * /srv/ppanel/user
+              try_files {path} /index.html
+              file_server
+            }
           }
-          api.258158.xyz { reverse_proxy ppanel:8080 }
+          api.258158.xyz {
+            encode zstd gzip
+            reverse_proxy ppanel:8080
+          }
           EOF
           docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9 caddy validate --config /etc/caddy/Caddyfile
       - name: Verify HTTP routing and static frontend delivery
         run: |
-          cat > Caddyfile <<'EOF'
-          admin.258158.xyz:80 {
-            handle_path /api/* { reverse_proxy ppanel:8080 }
-            handle /v1/* { reverse_proxy ppanel:8080 }
-            handle /v2/* { reverse_proxy ppanel:8080 }
-            handle { root * /srv/ppanel/admin; try_files {path} /index.html; file_server }
-          }
-          jokercloud.258158.xyz:80 {
-            handle_path /api/* { reverse_proxy ppanel:8080 }
-            handle /v1/* { reverse_proxy ppanel:8080 }
-            handle /v2/* { reverse_proxy ppanel:8080 }
-            handle { root * /srv/ppanel/user; try_files {path} /index.html; file_server }
-          }
-          api.258158.xyz:80 { reverse_proxy ppanel:8080 }
-          EOF
+          sed -i 's/admin.258158.xyz/admin.258158.xyz:80/; s/jokercloud.258158.xyz/jokercloud.258158.xyz:80/; s/api.258158.xyz/api.258158.xyz:80/' Caddyfile
           docker compose up -d caddy
           for attempt in $(seq 1 30); do
             curl -fsS -H 'Host: admin.258158.xyz' http://127.0.0.1/ -o /tmp/admin.html && break

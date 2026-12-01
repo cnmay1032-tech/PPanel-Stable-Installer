@@ -31,7 +31,8 @@ services:
       retries: 10
     networks: [ppanel-net]
   ppanel:
-    image: ${PPANEL_SERVER_IMAGE:-ppanel/ppanel-server:2.1.0}
+    image: ${PPANEL_SERVER_IMAGE:-ppanel-server:2.1.0}
+    pull_policy: never
     container_name: ppanel-server
     restart: unless-stopped
     depends_on:
