@@ -16,7 +16,7 @@ RUN curl -fL --retry 3 --retry-delay 2 \
 
 COPY patches/patch-backend-v2.1.0-email-audit.py /tmp/patch-backend.py
 RUN python3 /tmp/patch-backend.py \
-    && gofmt -w internal/module/platform/entity/log/log.go internal/module/platform/entity/log/log_test.go internal/transport/task/email/send_email.go internal/transport/task/email/send_email_test.go \
+    && gofmt -w internal/module/platform/entity/log/log.go internal/module/platform/entity/log/log_test.go internal/module/platform/entity/log/encoding_test.go internal/transport/task/email/send_email.go internal/transport/task/email/send_email_test.go \
     && go test ./internal/module/platform/entity/log ./internal/transport/task/email \
     && mkdir -p /out/etc /out/logs /out/cache \
     && cp -a etc/. /out/etc/ \
