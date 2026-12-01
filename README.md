@@ -24,12 +24,12 @@ Debian 12 / Debian 13 中文完整面板安装器，适配官方新版独立前�
 curl -fsSL https://raw.githubusercontent.com/cnmay1032-tech/PPanel-Stable-Installer/main/install.sh | sudo bash
 ```
 
-安装器会提示选择后端通道、前端版本和主域名。默认后端 LTS；默认前端版本 v1.24.0（可输入其他正式发布版本）。
+安装器会提示选择后端通道、前端版本和主域名。默认后端 LTS；默认前端版本 v1.24.0（可输入其他发布版本）。前后端官方没有在安装器仓库提供完整的逐版本兼容矩阵，因此版本组合仍需在测试环境验证；不要仅凭版本号推断兼容。
 
 ## 组件版本来源
 
 - 后端镜像通道：官方 backend 项目说明 LTS 固定在 1.21.7；stable latest 使用 latest 标签。Beta/Nightly 是预发布通道，数据库迁移可能不兼容回滚。
-- 前端静态包：官方 frontend Releases 的 ppanel-admin-web.tar.gz 与 ppanel-user-web.tar.gz。
+- 前端静态包：官方 frontend Releases 的 ppanel-admin-web.tar.gz 与 ppanel-user-web.tar.gz。下载后会检查压缩包及 index.html。
 - 前端构建默认 API base/prefix 为空，安装器在各自域名代理 /v1、/v2 到后端。
 
 ## 目录与运维
@@ -50,4 +50,5 @@ docker compose pull && docker compose up -d
 
 - 需要三个子域名 DNS 记录都正确指向本服务器。
 - Caddy 自动 HTTPS 需要公网可访问 80/443；不要提前让其他服务占用这两个端口。
+- 安装器会预检三个子域名的 DNS、80/443 端口占用及前端发布包完整性。
 - 目前提供完整自动部署配置，但尚未在真实 Debian 12/13 机器上完成端到端实机验证。首次生产部署前建议先在测试机验证。
