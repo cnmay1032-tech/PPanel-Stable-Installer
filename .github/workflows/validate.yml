@@ -143,7 +143,7 @@ jobs:
           curl -fsS -H 'Host: api.258158.xyz' http://127.0.0.1/healthz >/dev/null
       - name: Exercise backup, checksum and database restore
         run: |
-          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c 'CREATE TABLE ci_restore_probe (value text NOT NULL); INSERT INTO ci_restore_probe VALUES (\x27backup-restore-ok\x27);'
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c 'CREATE TABLE ci_restore_probe (value text NOT NULL); INSERT INTO ci_restore_probe VALUES ($backup-restore-ok$);'
           sudo env PPANEL_INSTALL_DIR="$GITHUB_WORKSPACE" PPANEL_BACKUP_DIR="$GITHUB_WORKSPACE/backups" bash scripts/backup.sh
           cd backups
           sha256sum -c ./*.sha256
