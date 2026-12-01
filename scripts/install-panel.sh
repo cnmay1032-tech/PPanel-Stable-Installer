@@ -109,7 +109,7 @@ chown 65532:65532 etc/ppanel.yaml
 chmod 600 etc/ppanel.yaml
 curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
 curl -fsSL "$BASE_URL/Dockerfile" -o Dockerfile
-curl -fsSL "$BASE_URL/patches/backend-v2.1.0-email-audit.patch" -o patches/backend-v2.1.0-email-audit.patch
+curl -fsSL "$BASE_URL/patches/patch-backend-v2.1.0-email-audit.py" -o patches/patch-backend-v2.1.0-email-audit.py
 curl -fsSL "$BASE_URL/scripts/backup.sh" -o scripts/backup.sh
 curl -fsSL "$BASE_URL/scripts/restore.sh" -o scripts/restore.sh
 chmod 700 scripts/backup.sh scripts/restore.sh
