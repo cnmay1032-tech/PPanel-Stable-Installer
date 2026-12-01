@@ -130,7 +130,7 @@ docker compose pull
 docker compose up -d
 echo "等待后端就绪..."
 ready=0
-for i in $(seq 1 60); do
+for _ in {1..60}; do
   if curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then ready=1; break; fi
   sleep 5
 done
