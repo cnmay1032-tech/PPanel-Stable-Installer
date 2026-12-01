@@ -51,6 +51,7 @@ if [[ "$ready" -eq 1 ]]; then
   echo "后端就绪检查通过。"
 else
   echo "后端尚未通过 /readyz；请检查：docker compose logs --tail=100 ppanel"
+  exit 1
 fi
 echo "后端地址：http://服务器IP:8080"
 echo "首次管理员凭据请查看：docker logs ppanel-server"
