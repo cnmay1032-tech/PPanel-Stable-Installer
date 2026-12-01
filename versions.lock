@@ -1,0 +1,8 @@
+backend: ppanel/ppanel-server:2.1.0
+frontend_release: v1.25.1
+admin_archive_sha256: abcff286901c14c6dd06e6c265e9a0800ed8c266310484338b3eb3c3bf782a70
+user_archive_sha256: 5fae1db55cb2d218e7a32da994a73b7b4dd5c50615a4415780bc7e9b3b2841b7
+domains:
+  admin: admin.258158.xyz
+  api: api.258158.xyz
+  user: jokercloud.258158.xyz

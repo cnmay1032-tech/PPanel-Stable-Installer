@@ -15,14 +15,13 @@ services:
       timeout: 5s
       retries: 10
     networks: [ppanel-net]
-
   redis:
     image: redis:7.4.12-bookworm
     container_name: ppanel-redis
     restart: unless-stopped
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
     volumes:
       - redis-data:/data
     healthcheck:
@@ -31,9 +30,8 @@ services:
       timeout: 5s
       retries: 10
     networks: [ppanel-net]
-
   ppanel:
-    image: ppanel/ppanel-server:${PPANEL_SERVER_TAG:-1.21.7}
+    image: ${PPANEL_SERVER_IMAGE:-ppanel/ppanel-server:2.1.0}
     container_name: ppanel-server
     restart: unless-stopped
     depends_on:
@@ -54,7 +52,6 @@ services:
       start_period: 30s
     stop_grace_period: 20s
     networks: [ppanel-net]
-
   caddy:
     image: caddy:2.11.9
     container_name: ppanel-caddy
@@ -70,11 +67,9 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks: [ppanel-net]
-
 networks:
   ppanel-net:
     driver: bridge
-
 volumes:
   postgres-data:
   redis-data:

@@ -1,8 +1,8 @@
-name: Validate installer
+name: Validate PPanel 2.1.0 + Frontend 1.25.1
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,32 +10,30 @@ on:
 permissions:
   contents: read
 
+env:
+  PPANEL_SERVER_IMAGE: ppanel/ppanel-server:2.1.0
+  FRONTEND_VERSION: v1.25.1
+  ADMIN_SHA256: abcff286901c14c6dd06e6c265e9a0800ed8c266310484338b3eb3c3bf782a70
+  USER_SHA256: 5fae1db55cb2d218e7a32da994a73b7b4dd5c50615a4415780bc7e9b3b2841b7
+
 jobs:
   static-validation:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate shell syntax
+      - name: Shell syntax and ShellCheck
         run: |
-          bash -n install.sh
-          bash -n scripts/install-panel.sh
-          bash -n scripts/backup.sh
-          bash -n scripts/restore.sh
-      - name: Install ShellCheck
+          bash -n install.sh scripts/install-panel.sh scripts/backup.sh scripts/restore.sh
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          shellcheck -x install.sh scripts/install-panel.sh scripts/backup.sh scripts/restore.sh
+      - name: Compose configuration validation
         run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
-      - name: Run ShellCheck
-        run: shellcheck -x install.sh scripts/install-panel.sh scripts/backup.sh scripts/restore.sh
-      - name: Validate Compose configuration
-        run: |
-          cat > .env <<'EOF'
-          POSTGRES_PASSWORD=ci-placeholder-password
-          REDIS_PASSWORD=ci-placeholder-password
-          PPANEL_DB=postgres://ppanel:ci-placeholder-password@postgres:5432/ppanel?sslmode=disable
-          PPANEL_REDIS=redis://:ci-placeholder-password@redis:6379/0
-          PPANEL_SERVER_TAG=1.21.7
-          EOF
+          printf '%s\n' \
+            'POSTGRES_PASSWORD=ci-postgres-password' \
+            'REDIS_PASSWORD=ci-redis-password' \
+            'PPANEL_DB=postgres://ppanel:ci-postgres-password@postgres:5432/ppanel?sslmode=disable' \
+            'PPANEL_REDIS=redis://:ci-redis-password@redis:6379/0' \
+            'PPANEL_SERVER_IMAGE=ppanel/ppanel-server:2.1.0' > .env
           docker compose config --quiet
 
   debian-shell-compatibility:
@@ -51,7 +49,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y bash shellcheck
-      - name: Validate installer scripts on Debian
+      - name: Validate scripts
         run: |
           bash -n install.sh scripts/install-panel.sh scripts/backup.sh scripts/restore.sh
           shellcheck -x install.sh scripts/install-panel.sh scripts/backup.sh scripts/restore.sh
@@ -66,24 +64,26 @@ jobs:
           - runner: ubuntu-24.04-arm
             architecture: arm64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare isolated integration environment
+      - name: Prepare isolated integration deployment
         run: |
           printf '%s\n' \
             'POSTGRES_PASSWORD=ci-postgres-password-change-me' \
             'REDIS_PASSWORD=ci-redis-password-change-me' \
             'PPANEL_DB=postgres://ppanel:ci-postgres-password-change-me@postgres:5432/ppanel?sslmode=disable' \
             'PPANEL_REDIS=redis://:ci-redis-password-change-me@redis:6379/0' \
-            'PPANEL_SERVER_TAG=1.21.7' > .env
+            'PPANEL_SERVER_IMAGE=ppanel/ppanel-server:2.1.0' > .env
           mkdir -p etc web/admin web/user
           touch etc/ppanel.yaml
           sudo chown 65532:65532 etc/ppanel.yaml
           sudo chmod 600 etc/ppanel.yaml
-      - name: Start database, cache and PPanel backend
-        run: docker compose up -d postgres redis ppanel
-      - name: Verify backend readiness and liveness
+      - name: Pull and start exact backend with PostgreSQL and Redis
+        run: |
+          docker compose pull
+          docker compose up -d postgres redis ppanel
+      - name: Verify readiness, liveness and image version
         run: |
           ready=0
           for attempt in $(seq 1 90); do
@@ -93,75 +93,87 @@ jobs:
           test "$ready" -eq 1
           curl -fsS http://127.0.0.1:8080/healthz >/dev/null
           docker compose ps
-      - name: Download and verify official frontend release assets
-        env:
-          FRONTEND_VERSION: v1.24.0
-          ADMIN_SHA256: be51d988e65354faae6ec2e80c2c7232626289f12f5fc9b19d5b694d43930094
-          USER_SHA256: 63ce0ff391b664c8213aca48674fbb41ef0c17f2e3a26a39f6e63bce46ce9810
+      - name: Download and checksum official 1.25.1 frontend assets
         run: |
           mkdir -p /tmp/ppanel-assets
-          curl -fL --retry 3 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o /tmp/ppanel-assets/admin.tar.gz
-          curl -fL --retry 3 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o /tmp/ppanel-assets/user.tar.gz
+          curl -fL --retry 3 "$GITHUB_SERVER_URL/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o /tmp/ppanel-assets/admin.tar.gz
+          curl -fL --retry 3 "$GITHUB_SERVER_URL/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o /tmp/ppanel-assets/user.tar.gz
           printf '%s  %s\n' "$ADMIN_SHA256" /tmp/ppanel-assets/admin.tar.gz | sha256sum -c -
           printf '%s  %s\n' "$USER_SHA256" /tmp/ppanel-assets/user.tar.gz | sha256sum -c -
           for archive in /tmp/ppanel-assets/admin.tar.gz /tmp/ppanel-assets/user.tar.gz; do
             tar -tzf "$archive" >/dev/null
-            if tar -tzf "$archive" | awk 'BEGIN{bad=0} /^\//{bad=1} {n=split($0,a,"/"); for(i=1;i<=n;i++) if(a[i]=="..") bad=1} END{exit bad?0:1}'; then
-              echo "Unsafe path in $archive" >&2
-              exit 1
-            fi
+            if tar -tzf "$archive" | awk 'BEGIN{bad=0} /^\//{bad=1} {n=split($0,a,"/"); for(i=1;i<=n;i++) if(a[i]=="..") bad=1} END{exit bad?0:1}'; then exit 1; fi
           done
           tar -xzf /tmp/ppanel-assets/admin.tar.gz -C web/admin
           tar -xzf /tmp/ppanel-assets/user.tar.gz -C web/user
           test -s web/admin/index.html
           test -s web/user/index.html
-      - name: Verify Caddy domain routing and frontend delivery
+      - name: Validate production Caddyfile syntax
+        run: |
+          cat > Caddyfile <<'EOF'
+          admin.258158.xyz {
+            encode zstd gzip
+            handle_path /api/* { reverse_proxy ppanel:8080 }
+            handle /v1/* { reverse_proxy ppanel:8080 }
+            handle /v2/* { reverse_proxy ppanel:8080 }
+            handle { root * /srv/ppanel/admin; try_files {path} /index.html; file_server }
+          }
+          jokercloud.258158.xyz {
+            encode zstd gzip
+            handle_path /api/* { reverse_proxy ppanel:8080 }
+            handle /v1/* { reverse_proxy ppanel:8080 }
+            handle /v2/* { reverse_proxy ppanel:8080 }
+            handle { root * /srv/ppanel/user; try_files {path} /index.html; file_server }
+          }
+          api.258158.xyz { reverse_proxy ppanel:8080 }
+          EOF
+          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9 caddy validate --config /etc/caddy/Caddyfile
+      - name: Verify HTTP routing and static frontend delivery
         run: |
           cat > Caddyfile <<'EOF'
           admin.258158.xyz:80 {
-            root * /srv/ppanel/admin
-            try_files {path} /index.html
-            file_server
+            handle_path /api/* { reverse_proxy ppanel:8080 }
+            handle /v1/* { reverse_proxy ppanel:8080 }
+            handle /v2/* { reverse_proxy ppanel:8080 }
+            handle { root * /srv/ppanel/admin; try_files {path} /index.html; file_server }
           }
           jokercloud.258158.xyz:80 {
-            root * /srv/ppanel/user
-            try_files {path} /index.html
-            file_server
+            handle_path /api/* { reverse_proxy ppanel:8080 }
+            handle /v1/* { reverse_proxy ppanel:8080 }
+            handle /v2/* { reverse_proxy ppanel:8080 }
+            handle { root * /srv/ppanel/user; try_files {path} /index.html; file_server }
           }
-          api.258158.xyz:80 {
-            reverse_proxy ppanel:8080
-          }
+          api.258158.xyz:80 { reverse_proxy ppanel:8080 }
           EOF
           docker compose up -d caddy
           for attempt in $(seq 1 30); do
-            if curl -fsS -H 'Host: admin.258158.xyz' http://127.0.0.1/ -o /tmp/admin.html; then break; fi
+            curl -fsS -H 'Host: admin.258158.xyz' http://127.0.0.1/ -o /tmp/admin.html && break
             sleep 2
           done
           cmp web/admin/index.html /tmp/admin.html
           curl -fsS -H 'Host: jokercloud.258158.xyz' http://127.0.0.1/ -o /tmp/user.html
           cmp web/user/index.html /tmp/user.html
           curl -fsS -H 'Host: api.258158.xyz' http://127.0.0.1/healthz >/dev/null
-      - name: Exercise backup, checksum and database restore
+          curl -fsS -H 'Host: admin.258158.xyz' http://127.0.0.1/api/healthz >/dev/null
+      - name: Backup, checksum and staged database restore
         run: |
-          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "CREATE TABLE ci_restore_probe (value text NOT NULL); INSERT INTO ci_restore_probe VALUES ('backup-restore-ok');"
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "CREATE TABLE ci_restore_probe (value text NOT NULL); INSERT INTO ci_restore_probe VALUES ('v2.1.0-restore-ok');"
           sudo env PPANEL_INSTALL_DIR="$GITHUB_WORKSPACE" PPANEL_BACKUP_DIR="$GITHUB_WORKSPACE/backups" bash scripts/backup.sh
           sudo bash -c "cd '$GITHUB_WORKSPACE/backups' && sha256sum -c ./*.sha256"
           dump="$(sudo find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.dump' -print -quit)"
           archive="$(sudo find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.tar.gz' -print -quit)"
-          sudo test -s "$dump" && sudo test -s "$archive"
-          docker compose -f "$GITHUB_WORKSPACE/compose.yaml" exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c 'DROP TABLE ci_restore_probe;'
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c 'DROP TABLE ci_restore_probe;'
           printf 'RESTORE\n' | sudo env PPANEL_INSTALL_DIR="$GITHUB_WORKSPACE" bash "$GITHUB_WORKSPACE/scripts/restore.sh" "$dump" "$archive"
-          sudo docker compose -f "$GITHUB_WORKSPACE/compose.yaml" exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "SELECT value FROM ci_restore_probe WHERE value='backup-restore-ok';"
+          sudo docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "SELECT value FROM ci_restore_probe WHERE value='v2.1.0-restore-ok';"
           ready=0
           for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8080/readyz >/dev/null; then ready=1; break; fi
+            curl -fsS http://127.0.0.1:8080/readyz >/dev/null && ready=1 && break
             sleep 2
           done
           test "$ready" -eq 1
-      - name: Collect service logs on failure
+      - name: Collect logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=250
-      - name: Tear down isolated test data
+      - name: Tear down
         if: always()
         run: docker compose down -v
-

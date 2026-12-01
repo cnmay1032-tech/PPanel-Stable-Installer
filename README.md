@@ -1,54 +1,43 @@
 # PPanel Stable Installer
 
-Debian 12 / Debian 13 中文安装器，适配官方新版独立前后端架构。
+Debian 12 / Debian 13 一键安装器，固定使用官方发布版本，不使用 latest / nightly 滚动标签。
 
-## 固定候选版本
+## 固定版本
 
-- 后端：`ppanel/ppanel-server:1.21.7`（官方 backend README 当前说明 LTS 对应版本）
-- 前端：官方 `perfect-panel/frontend` Release `v1.24.0`，使用 `with-api` 构建包并校验 SHA-256
-- 数据库：PostgreSQL 16.16
-- 缓存：Redis 7.4.12 (Bookworm)
-- HTTPS：Caddy 2.11.9
+| 组件 | 固定版本 |
+|---|---|
+| PPanel Backend | `ppanel/ppanel-server:2.1.0` |
+| Admin Web | `perfect-panel/frontend v1.25.1` |
+| User Web | `perfect-panel/frontend v1.25.1` |
+| PostgreSQL | `16.16` |
+| Redis | `7.4.12-bookworm` |
+| Caddy | `2.11.9` |
 
-前后端上游未提供逐版本兼容矩阵。CI 已验证后端启动、健康状态、官方前端文件、Caddy HTTP 路由以及数据库备份/恢复数据完整性，但这不等于完整的真实用户业务验收。
+前端官方发布包下载后会按官方 SHA-256 值校验。后端在安装前检查 Docker Hub 镜像 manifest，并在 CI 中实际拉取及启动固定版本。
+
+## 域名
+
+- 管理端：https://admin.258158.xyz
+- API：https://api.258158.xyz
+- 用户端：https://jokercloud.258158.xyz
+
+三个域名的 A/AAAA 记录必须指向新服务器；公网 TCP 80/443 必须开放。Caddy 会自动申请 HTTPS 证书。
 
 ## 安装
 
-将以下三个域名的 A/AAAA 记录解析到新服务器的公网 IP，开放公网 TCP 80/443：
-
-- 管理端：`admin.258158.xyz`
-- API：`api.258158.xyz`
-- 用户登录面板：`jokercloud.258158.xyz`
-
-安装器会按以上域名生成 Caddy 站点配置并自动申请 HTTPS 证书。请确保三个域名均解析正确，且没有代理/CDN 配置阻止 ACME HTTP-01 验证。
-
-执行：
+仅用于全新 Debian 12/13 amd64/arm64 服务器。不会覆盖已有 `/opt/ppanel`，也不会自动导入旧服务器数据。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cnmay1032-tech/PPanel-Stable-Installer/main/install.sh | sudo bash
 ```
 
-安装器仅支持 Debian 12/13、amd64/arm64。数据库和 Redis 不发布公网端口；后端仅绑定本机回环地址。
+安装器要求输入 `INSTALL` 确认。数据库和 Redis 不发布公网端口；后端仅绑定本机回环地址。
 
-## 备份
-
-以 root 执行：
-
+首次管理员密码由后端首次启动时随机生成并只输出一次：
 ```bash
-sudo /opt/ppanel/scripts/backup.sh
+docker logs ppanel-server
 ```
-
-默认备份保存在 `/opt/ppanel/backups`，包含 PostgreSQL 自定义格式逻辑备份及部署配置/前端文件归档，生成 SHA-256 校验文件。备份含有数据库个人数据、密钥和密码，必须复制到加密的异机存储，并设置保留策略。Redis 作为缓存/会话层未纳入备份；恢复后可能要求用户重新登录。
-
-## 恢复
-
-恢复会停止服务并**覆盖当前数据库和配置**。先确认备份完整、版本兼容，并将备份文件放在安全位置：
-
-```bash
-sudo /opt/ppanel/scripts/restore.sh /path/to/ppanel-YYYYMMDDTHHMMSSZ.dump /path/to/ppanel-YYYYMMDDTHHMMSSZ.tar.gz
-```
-
-脚本会要求输入 `RESTORE` 才继续。恢复后必须人工验证后端 readiness、Caddy HTTPS、管理员登录和关键业务流程。恢复操作应先在预生产环境演练。
+首次登录后立即修改密码。
 
 ## 运维
 
@@ -57,27 +46,22 @@ cd /opt/ppanel
 docker compose ps
 docker compose logs -f ppanel
 docker compose logs -f caddy
+sudo /opt/ppanel/scripts/backup.sh
 ```
 
-## API 路由
+备份包含数据库、配置和前端文件，含客户数据及密钥，必须存放在加密的异机存储。恢复会替换当前数据库及部署配置，必须先在预生产环境演练。
 
-前端的 `/api/v1/...`、`/api/v2/...` 请求通过 Caddy `handle_path /api/*` 去掉 `/api` 前缀后转发至后端；后端原生 `/v1`、`/v2` 路由也可直接转发。
+## CI 测试范围
 
-## GitHub 自动化测试
+GitHub Actions 针对后端 2.1.0 + 前端 1.25.1 执行：
+- Bash 语法、ShellCheck、Debian 12/13 兼容性；
+- amd64/arm64 拉取真实后端镜像，启动 PostgreSQL/Redis/后端并检查 `/readyz`、`/healthz`；
+- 下载官方 1.25.1 管理端/用户端包并校验 SHA-256；
+- Caddy 配置校验，管理端、用户端静态文件交付及 API 反向代理；
+- PostgreSQL 备份、SHA-256、恢复和探针数据完整性。
 
-最新通过记录：<https://github.com/cnmay1032-tech/PPanel-Stable-Installer/actions/runs/46588162549>
+CI 不等于真实公网生产验收：它不能替代三个域名 DNS/ACME 验证、浏览器实际登录、节点接入、订单/支付等完整业务流程。EPay 尚未在真实商户环境进行支付闭环测试。首次上线前请在新服务器完成管理员登录、用户注册/登录、订阅、节点、订单和支付验收。
 
-CI 已通过以下检查：
-- Debian 12 / 13 上安装脚本的 Bash 语法和 ShellCheck 兼容性
-- amd64 / arm64 上 PostgreSQL、Redis、PPanel 后端启动及 readiness / healthz
-- 官方管理端、用户端发布包下载和 SHA-256 校验
-- Caddy 管理端、用户面板、API 的 HTTP 路由及静态前端交付
-- PostgreSQL 备份文件 SHA-256 校验、数据库恢复，以及恢复后探针数据完整性
+## 升级与回滚
 
-CI 使用 GitHub 托管测试环境；它没有替代真实 Debian 主机安装，也没有验证你域名的公网 DNS、ACME 证书签发、浏览器端管理员登录、完整用户业务流程或真实生产网络条件。
-
-## 生产状态
-
-**通过自动化集成测试的生产候选版，尚未完成生产验收。** 仍需真实 Debian 12/13 主机端到端安装、三个域名公网 DNS/HTTPS 验证、管理员及用户端完整业务流程、PostgreSQL/Redis/Caddy 镜像 digest 锁定、异机加密备份策略、升级/回滚演练和安全审计。
-
-数据库迁移后不能简单回退容器镜像；升级前必须执行备份，并在预生产验证迁移和恢复。建议先在新服务器安装并完成域名、登录和关键业务验收，再导入真实用户数据。
+PPanel 2.1.0 会执行数据库迁移。数据库迁移后不能只回退镜像版本；升级前先备份，并在预生产环境演练迁移及恢复。此安装器只面向全新安装，不是从旧版在线升级工具。
