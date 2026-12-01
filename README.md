@@ -6,9 +6,9 @@ Debian 12 / Debian 13 中文安装器，适配官方新版独立前后端架构�
 
 - 后端：`ppanel/ppanel-server:1.21.7`（官方 backend README 当前说明 LTS 对应版本）
 - 前端：官方 `perfect-panel/frontend` Release `v1.24.0`，使用 `with-api` 构建包并校验 SHA-256
-- 数据库：PostgreSQL 16
-- 缓存：Redis 7
-- HTTPS：Caddy 2
+- 数据库：PostgreSQL 16.16
+- 缓存：Redis 7.4.12 (Bookworm)
+- HTTPS：Caddy 2.11.9
 
 前后端上游未提供逐版本兼容矩阵。版本号和静态检查不能代替真实业务兼容验收。
 
