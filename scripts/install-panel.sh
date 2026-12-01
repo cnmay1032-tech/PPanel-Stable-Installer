@@ -6,12 +6,10 @@ REPO="cnmay1032-tech/PPanel-Stable-Installer"
 BASE_URL="https://raw.githubusercontent.com/${REPO}/main"
 INSTALL_DIR="${PPANEL_INSTALL_DIR:-/opt/ppanel}"
 BACKEND_VERSION="v2.1.0"
-BACKEND_IMAGE="ppanel-server:2.1.0"
+BACKEND_IMAGE="ppanel-server:2.1.0-email-audit.1"
 FRONTEND_VERSION="v1.25.1"
 ADMIN_SHA256="abcff286901c14c6dd06e6c265e9a0800ed8c266310484338b3eb3c3bf782a70"
 USER_SHA256="5fae1db55cb2d218e7a32da994a73b7b4dd5c50615a4415780bc7e9b3b2841b7"
-BACKEND_AMD64_SHA256="c198ff98947f2ea3ef3e8516afd62758d34a4b6720d7da1a1916ca9cf4a37499"
-BACKEND_ARM64_SHA256="1111b77f5e8d632846464c8f18d474b4dd6e4e055810441acefec00c90433422"
 ADMIN_DOMAIN="admin.258158.xyz"
 API_DOMAIN="api.258158.xyz"
 USER_DOMAIN="jokercloud.258158.xyz"
@@ -21,19 +19,14 @@ die(){ echo "错误：$*" >&2; exit 1; }
 [[ ! -e "$INSTALL_DIR/compose.yaml" && ! -e "$INSTALL_DIR/.env" ]] || die "$INSTALL_DIR 已存在部署文件，拒绝覆盖"
 . /etc/os-release
 [[ "${ID:-}" == debian && ( "${VERSION_ID%%.*}" == 12 || "${VERSION_ID%%.*}" == 13 ) ]] || die "仅支持 Debian 12 / 13"
-case "$(dpkg --print-architecture)" in
-  amd64) BACKEND_SHA256="$BACKEND_AMD64_SHA256" ;;
-  arm64) BACKEND_SHA256="$BACKEND_ARM64_SHA256" ;;
-  *) die "仅支持 amd64 / arm64" ;;
-esac
-ARCH="$(dpkg --print-architecture)"
+case "$(dpkg --print-architecture)" in amd64|arm64) ;; *) die "仅支持 amd64 / arm64" ;; esac
 
-echo "PPanel 后端官方二进制：$BACKEND_VERSION ($ARCH)"
+echo "PPanel 后端源码版本：$BACKEND_VERSION（应用邮件日志安全补丁后本机构建）"
 echo "管理端/用户端：$FRONTEND_VERSION"
 echo "管理端：https://$ADMIN_DOMAIN"
 echo "API：https://$API_DOMAIN"
 echo "用户端：https://$USER_DOMAIN"
-echo "说明：官方 2.1.0 Docker Hub 标签尚未发布；本安装器使用官方 Release 二进制构建本机镜像，不使用旧版镜像。"
+echo "说明：固定官方 v2.1.0 源码，应用邮件日志安全补丁后编译本机镜像。"
 read -r -p "确认在全新服务器安装？输入 INSTALL： " answer
 [[ "$answer" == INSTALL ]] || exit 0
 
@@ -72,17 +65,8 @@ done
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
-mkdir -p "$INSTALL_DIR"/{etc,web/admin,web/user,scripts,backend}
+mkdir -p "$INSTALL_DIR"/{etc,web/admin,web/user,scripts,patches}
 cd "$INSTALL_DIR"
-
-# Fetch and verify the official backend release binary for this machine's architecture.
-curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/backend/releases/download/$BACKEND_VERSION/ppanel-server-linux-$ARCH.tar.gz" -o "$TMP_DIR/backend.tar.gz"
-printf '%s  %s\n' "$BACKEND_SHA256" "$TMP_DIR/backend.tar.gz" | sha256sum -c -
-tar -xzf "$TMP_DIR/backend.tar.gz" -C "$TMP_DIR"
-BACKEND_DIR="$TMP_DIR/ppanel-server-linux-$ARCH"
-[[ -x "$BACKEND_DIR/ppanel-server" && -d "$BACKEND_DIR/etc" ]] || die "官方后端压缩包结构不符合预期"
-install -m 0755 "$BACKEND_DIR/ppanel-server" backend/ppanel-server
-cp -a "$BACKEND_DIR/etc/." backend/etc/
 
 DB_PASSWORD="$(openssl rand -hex 32)"
 REDIS_PASSWORD="$(openssl rand -hex 32)"
@@ -125,6 +109,7 @@ chown 65532:65532 etc/ppanel.yaml
 chmod 600 etc/ppanel.yaml
 curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
 curl -fsSL "$BASE_URL/Dockerfile" -o Dockerfile
+curl -fsSL "$BASE_URL/patches/patch-backend-v2.1.0-email-audit.py" -o patches/patch-backend-v2.1.0-email-audit.py
 curl -fsSL "$BASE_URL/scripts/backup.sh" -o scripts/backup.sh
 curl -fsSL "$BASE_URL/scripts/restore.sh" -o scripts/restore.sh
 chmod 700 scripts/backup.sh scripts/restore.sh

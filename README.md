@@ -6,15 +6,15 @@ Debian 12 / Debian 13 一键安装器，固定使用官方发布版本，不使�
 
 | 组件 | 固定版本 |
 |---|---|
-| PPanel Backend 官方二进制 | `v2.1.0` |
-| 本机后端容器镜像 | `ppanel-server:2.1.0`（由官方二进制构建） |
+| PPanel Backend 官方源码基线 | `v2.1.0` |
+| 本机后端容器镜像 | `ppanel-server:2.1.0-email-audit.1`（官方源码应用邮件日志补丁后构建） |
 | Admin Web | `perfect-panel/frontend v1.25.1` |
 | User Web | `perfect-panel/frontend v1.25.1` |
 | PostgreSQL | `16.16` |
 | Redis | `7.4.12-bookworm` |
 | Caddy | `2.11.9` |
 
-截至本次验证，Docker Hub 尚无官方 `ppanel/ppanel-server:2.1.0` 标签。为避免回退到 2.0.0 或滚动标签，本安装器直接下载官方 backend v2.1.0 Linux amd64/arm64 Release 压缩包，校验 SHA-256 后在目标服务器构建本地容器镜像。运行的后端程序仍是官方 2.1.0 发布二进制。
+本安装器以官方 backend `v2.1.0` 固定源码为基线，在构建阶段应用仓库内的邮件日志补丁，并从源码编译本机镜像。补丁只改变邮件审计记录：显示收件人、主题和已渲染正文；验证码、密码、令牌、密钥等模板字段值在写入日志前替换为 `[REDACTED]`。镜像不使用 latest/nightly，也不依赖未发布的 Docker Hub 标签。
 
 ## 域名
 
@@ -68,11 +68,15 @@ docker logs ppanel-server
 
 **重要：** `/v1/public/payment/methods` 是登录用户接口，需要用户端已登录并携带有效用户令牌；未登录时出现 `User token is empty` 不能证明 EPay 网关或密钥错误。若仍提示找不到支付方式，优先确认支付方式的 Platform 精确为 `EPay`、Enable 已开启，并确认前端已成功登录。
 
+## 邮件消息记录修复
+
+新版本的 **修复后发送的邮件** 会显示真实收件人、主题、邮件类型和已渲染正文。验证码、密码、令牌、密钥等模板变量值会在保存日志前脱敏；SMS 记录仍保持收件人和内容脱敏。正文最多保存 64 KiB，主题最多 998 字节。旧记录已由此前的安全迁移覆盖，无法恢复原始内容；此补丁不会尝试从备份或日志猜测恢复。
+
 ## CI 测试范围
 
-GitHub Actions 针对后端 v2.1.0 + 前端 v1.25.1 执行：
+GitHub Actions 针对后端 v2.1.0（应用邮件日志补丁后构建）+ 前端 v1.25.1 执行：
 - Bash 语法、ShellCheck、Debian 12/13 兼容性；
-- amd64/arm64 下载官方后端 Release 二进制并校验 SHA-256，构建容器镜像，连接 PostgreSQL/Redis 并检查 `/readyz`、`/healthz`；
+- amd64/arm64 从固定官方 v2.1.0 源码应用补丁，运行邮件日志单元测试并构建容器镜像；启动后端并连接 PostgreSQL/Redis，检查 `/readyz`、`/healthz`；
 - 下载官方 1.25.1 管理端/用户端包并校验 SHA-256；
 - Caddy 配置校验，管理端、用户端静态文件交付及 API 反向代理；
 - PostgreSQL 备份、SHA-256、恢复和探针数据完整性。
