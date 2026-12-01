@@ -71,7 +71,9 @@ if [[ -e "$INSTALL_DIR/compose.yaml" || -e "$INSTALL_DIR/.env" ]]; then die "$IN
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
-mkdir -p "$INSTALL_DIR"/{etc,web/admin,web/user,scripts}\nchmod 755 "$INSTALL_DIR" "$INSTALL_DIR/web" "$INSTALL_DIR/web/admin" "$INSTALL_DIR/web/user"\nchmod 700 "$INSTALL_DIR/etc" "$INSTALL_DIR/scripts"
+mkdir -p "$INSTALL_DIR"/{etc,web/admin,web/user,scripts}
+chmod 755 "$INSTALL_DIR" "$INSTALL_DIR/web" "$INSTALL_DIR/web/admin" "$INSTALL_DIR/web/user"
+chmod 700 "$INSTALL_DIR/etc" "$INSTALL_DIR/scripts"
 cd "$INSTALL_DIR"
 DB_PASSWORD="$(openssl rand -hex 24)"
 REDIS_PASSWORD="$(openssl rand -hex 24)"
@@ -88,11 +90,14 @@ curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
 curl -fsSL "$BASE_URL/Caddyfile" -o Caddyfile
 curl -fsSL "$BASE_URL/scripts/backup.sh" -o scripts/backup.sh
 curl -fsSL "$BASE_URL/scripts/restore.sh" -o scripts/restore.sh
-chmod 700 scripts/backup.sh scripts/restore.sh\nchmod 600 .env
+chmod 700 scripts/backup.sh scripts/restore.sh
+chmod 600 .env
 curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o "$TMP_DIR/admin.tar.gz" || die "无法下载官方管理端 $FRONTEND_VERSION 发布包"
 curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o "$TMP_DIR/user.tar.gz" || die "无法下载官方用户端 $FRONTEND_VERSION 发布包"
-printf '%s  %s\n' "$ADMIN_SHA256" "$TMP_DIR/admin.tar.gz" | sha256sum -c - || die "管理端发布包 SHA-256 校验失败"
-printf '%s  %s\n' "$USER_SHA256" "$TMP_DIR/user.tar.gz" | sha256sum -c - || die "用户端发布包 SHA-256 校验失败"
+printf '%s  %s
+' "$ADMIN_SHA256" "$TMP_DIR/admin.tar.gz" | sha256sum -c - || die "管理端发布包 SHA-256 校验失败"
+printf '%s  %s
+' "$USER_SHA256" "$TMP_DIR/user.tar.gz" | sha256sum -c - || die "用户端发布包 SHA-256 校验失败"
 for archive in "$TMP_DIR/admin.tar.gz" "$TMP_DIR/user.tar.gz"; do
   tar -tzf "$archive" >/dev/null || die "前端发布包损坏：$archive"
   if tar -tzf "$archive" | awk 'BEGIN{bad=0} /^\\//{bad=1} {n=split($0,a,"/"); for(i=1;i<=n;i++) if(a[i]=="..") bad=1} END{exit bad?0:1}'; then
