@@ -99,9 +99,9 @@ jobs:
           done
           test "$ready" -eq 1
           curl -fsS http://127.0.0.1:8080/healthz >/dev/null
-          grep -q 'https://admin.258158.xyz' etc/ppanel.yaml
-          grep -q 'https://jokercloud.258158.xyz' etc/ppanel.yaml
-          grep -Eq 'AccessSecret: .{16,}' etc/ppanel.yaml
+          sudo grep -q 'https://admin.258158.xyz' etc/ppanel.yaml
+          sudo grep -q 'https://jokercloud.258158.xyz' etc/ppanel.yaml
+          sudo grep -Eq 'AccessSecret: .{16,}' etc/ppanel.yaml
           docker compose ps
       - name: Download and checksum official frontend 1.25.1
         run: |
