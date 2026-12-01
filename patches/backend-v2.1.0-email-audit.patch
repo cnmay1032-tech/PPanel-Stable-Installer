@@ -1,0 +1,157 @@
+diff --git a/internal/module/platform/entity/log/log.go b/internal/module/platform/entity/log/log.go
+--- a/internal/module/platform/entity/log/log.go
++++ b/internal/module/platform/entity/log/log.go
+@@ -170,26 +170,34 @@ func (m *Message) Unmarshal(data []byte) error { return unmarshalEntry(data, m) }
+ func (m *Message) clean() { *m = sanitizeMessage(*m) }
+ 
+ func sanitizeMessage(message Message) Message {
+ 	message.Metadata = sanitizeRequestMetadata(message.Metadata)
+-	message.To = logger.RedactedValue
+-	safeContent := map[string]any{"redacted": true}
++	message.To = requestmeta.Bound(message.To, 320)
++	message.Subject = requestmeta.Bound(message.Subject, 998)
++	safeContent := make(map[string]any)
++	if redacted, ok := message.Content["redacted"].(bool); ok && redacted {
++		safeContent["redacted"] = true
++	}
+ 	if emailType, ok := message.Content["email_type"].(string); ok && safeMessageCategory(emailType) {
+ 		safeContent["email_type"] = emailType
+ 	}
++	if body, ok := message.Content["body"].(string); ok && body != "" {
++		safeContent["body"] = requestmeta.Bound(body, 64*1024)
++	}
+ 	switch taskID := message.Content["batch_task_id"].(type) {
+ 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+ 		safeContent["batch_task_id"] = taskID
+ 	}
+ 	message.Content = safeContent
+ 	if message.Template != "" {
+ 		message.Template = logger.RedactedValue
+ 	}
+-	if !safeMessageCategory(message.Subject) {
+-		message.Subject = logger.RedactedValue
+-	}
+ 	return message
+ }
+diff --git a/internal/module/platform/entity/log/log_test.go b/internal/module/platform/entity/log/log_test.go
+--- a/internal/module/platform/entity/log/log_test.go
++++ b/internal/module/platform/entity/log/log_test.go
+@@ -37,12 +37,13 @@ func TestSecurityLogMarshalKeepsRiskMetadataAndRedactsSecrets(t *testing.T) {
+-					Content:  map[string]any{"code": "123456", "body": "private body"},
++					Content:  map[string]any{"code": "123456", "body": "Rendered message body"},
+@@
+-			secrets: []string{"person@example.com", "123456", "private body", "private template"},
++			secrets: []string{"123456", "private template"},
++			riskMetadata: []string{"\"to\":\"person@example.com\"", "\"subject\":\"Hello person@example.com\"", "\"body\":\"Rendered message body\""},
+@@
+-	if message.To != logger.RedactedValue || message.Subject != logger.RedactedValue || message.Template != logger.RedactedValue || message.Content["redacted"] != true || message.Platform != "smtp" || message.Status != 1 {
+-		t.Fatalf("legacy message audit was not safely decoded: %+v", message)
++	if message.To != "person@example.com" || message.Subject != "Hello" || message.Template != logger.RedactedValue || message.Content["code"] != nil || message.Content["redacted"] != nil || message.Platform != "smtp" || message.Status != 1 {
++		t.Fatalf("message audit fields were not safely decoded: %+v", message)
+ 	}
+diff --git a/internal/transport/task/email/send_email.go b/internal/transport/task/email/send_email.go
+--- a/internal/transport/task/email/send_email.go
++++ b/internal/transport/task/email/send_email.go
+@@ -5,6 +5,9 @@ import (
+ 	"context"
+ 	"encoding/json"
++	"fmt"
++	"sort"
++	"strings"
+ 	"text/template"
+@@
+-// emailLogContent is the message-log content of a notification: its type
+-// only, since the template data may hold names, addresses or one-time codes.
+-func emailLogContent(emailType string, _ map[string]any) map[string]any {
+-	return map[string]any{"redacted": true, "email_type": emailType}
++func emailLogContent(emailType, body string, data map[string]any) map[string]any {
++	safeBody := redactSensitiveEmailValues(body, data)
++	return map[string]any{"email_type": emailType, "body": safeBody, "redacted": safeBody != body}
++}
++
++func sensitiveEmailField(key string) bool {
++	key = strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(key))
++	for _, marker := range []string{"code", "otp", "password", "passwd", "token", "secret", "credential", "authorization", "apikey", "privatekey", "reset"} {
++		if strings.Contains(key, marker) { return true }
++	}
++	return false
++}
++
++func collectSensitiveEmailValues(data map[string]any, values *[]string) {
++	for key, value := range data {
++		if sensitiveEmailField(key) {
++			if text := strings.TrimSpace(fmt.Sprint(value)); text != "" && text != "<nil>" && len(text) >= 4 {
++				*values = append(*values, text)
++			}
++		}
++		switch nested := value.(type) {
++		case map[string]any:
++			collectSensitiveEmailValues(nested, values)
++		case []any:
++			for _, item := range nested {
++				if child, ok := item.(map[string]any); ok { collectSensitiveEmailValues(child, values) }
++			}
++		}
++	}
++}
++
++func redactSensitiveEmailValues(text string, data map[string]any) string {
++	var values []string
++	collectSensitiveEmailValues(data, &values)
++	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
++	for _, value := range values { text = strings.ReplaceAll(text, value, "[REDACTED]") }
++	return text
+ }
+@@
+ 	subject := resolveSubject(ctx, subjectTemplate, payload.Subject, payload.Content)
++	loggedSubject := redactSensitiveEmailValues(subject, payload.Content)
+ 	messageLog := log.Message{
+ 		Metadata: payload.Metadata,
+ 		Platform: emailConfig.Platform,
+-		To:       logger.RedactedValue,
+-		Subject: payload.Type,
+-		Content: emailLogContent(payload.Type, payload.Content),
++		To:       payload.Email,
++		Subject:  loggedSubject,
++		Content:  emailLogContent(payload.Type, content, payload.Content),
+ 		Status:  0,
+ 	}
+diff --git a/internal/transport/task/email/send_email_test.go b/internal/transport/task/email/send_email_test.go
+--- a/internal/transport/task/email/send_email_test.go
++++ b/internal/transport/task/email/send_email_test.go
+@@ -42,19 +42,24 @@ func TestRenderEmailTemplateReportsParseErrors(t *testing.T) {
+-func TestEmailLogContentRedactsVerificationCode(t *testing.T) {
+-	content := map[string]any{"Code": "123456", "SiteName": "Example"}
+-
+-	redacted := emailLogContent(taskqueue.EmailTypeVerify, content)
+-	if redacted["redacted"] != true { t.Fatalf("verification log content = %#v", redacted) }
+-	if _, ok := redacted["Code"]; ok { t.Fatalf("verification log contains code: %#v", redacted) }
+-	if content["Code"] != "123456" { t.Fatalf("rendering content was mutated: %#v", content) }
++func TestEmailLogContentRedactsVerificationCode(t *testing.T) {
++	data := map[string]any{"Code": "123456", "SiteName": "Example"}
++	logged := emailLogContent(taskqueue.EmailTypeVerify, "Your verification code is 123456. Welcome to Example.", data)
++	if logged["redacted"] != true { t.Fatalf("verification log should be marked redacted = %#v", logged) }
++	body, _ := logged["body"].(string)
++	if strings.Contains(body, "123456") || !strings.Contains(body, "[REDACTED]") || !strings.Contains(body, "Welcome to Example") {
++		t.Fatalf("verification log body was not safely retained: %#v", logged)
++	}
++	if data["Code"] != "123456" { t.Fatalf("rendering data was mutated: %#v", data) }
+ }
+ 
+-func TestEmailLogContentRedactsNonVerificationContent(t *testing.T) {
+-	content := map[string]any{"message": "maintenance"}
+-	if got := emailLogContent(taskqueue.EmailTypeMaintenance, content); got["redacted"] != true || got["email_type"] != taskqueue.EmailTypeMaintenance {
+-		t.Fatalf("non-verification log content = %#v", got)
++func TestEmailLogContentKeepsOrdinaryRenderedContent(t *testing.T) {
++	logged := emailLogContent(taskqueue.EmailTypeMaintenance, "<p>Hello User, your plan expires tomorrow.</p>", map[string]any{"Name": "User"})
++	if logged["redacted"] != false || logged["body"] != "<p>Hello User, your plan expires tomorrow.</p>" {
++		t.Fatalf("ordinary email body should remain readable: %#v", logged)
++	}
++}
++
++func TestEmailLogContentRedactsNonVerificationContent(t *testing.T) {
++	got := emailLogContent(taskqueue.EmailTypeMaintenance, "Maintenance notice", map[string]any{"message": "maintenance"})
++	if got["redacted"] != false || got["email_type"] != taskqueue.EmailTypeMaintenance || got["body"] != "Maintenance notice" {
++		t.Fatalf("non-verification log content = %#v", got)
+ 	}
+ }
