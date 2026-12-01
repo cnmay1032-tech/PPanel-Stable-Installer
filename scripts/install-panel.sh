@@ -32,7 +32,31 @@ command -v curl >/dev/null || { apt-get update; apt-get install -y curl ca-certi
 command -v openssl >/dev/null || { apt-get update; apt-get install -y openssl; }
 command -v tar >/dev/null || { apt-get update; apt-get install -y tar; }
 command -v sha256sum >/dev/null || { apt-get update; apt-get install -y coreutils; }
-command -v docker >/dev/null || { apt-get update; apt-get install -y ca-certificates curl; curl -fsSL https://get.docker.com | sh; }
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  apt-get update
+  apt-get install -y ca-certificates curl
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  cat > /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: ${VERSION_CODENAME}
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+  apt-get update
+  # Do not remove conflicting runtimes automatically; that could disrupt existing workloads.
+  for pkg in docker.io docker-compose docker-doc podman-docker containerd runc; do
+    if dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null | grep -qx installed; then
+      die "检测到冲突软件包 $pkg。为避免影响现有容器，请先在新服务器确认并移除冲突包后重试"
+    fi
+  done
+  DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
+systemctl enable --now docker
+docker info >/dev/null 2>&1 || die "Docker daemon 未正常运行"
 docker compose version >/dev/null 2>&1 || die "需要 Docker Compose v2"
 command -v getent >/dev/null || die "缺少 getent 命令"
 for host in "$ADMIN_DOMAIN" "$USER_DOMAIN" "$API_DOMAIN"; do
@@ -47,7 +71,7 @@ if [[ -e "$INSTALL_DIR/compose.yaml" || -e "$INSTALL_DIR/.env" ]]; then die "$IN
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
-mkdir -p "$INSTALL_DIR"/{etc,web/admin,web/user,scripts}
+mkdir -p "$INSTALL_DIR"/{etc,web/admin,web/user,scripts}\nchmod 755 "$INSTALL_DIR" "$INSTALL_DIR/web" "$INSTALL_DIR/web/admin" "$INSTALL_DIR/web/user"\nchmod 700 "$INSTALL_DIR/etc" "$INSTALL_DIR/scripts"
 cd "$INSTALL_DIR"
 DB_PASSWORD="$(openssl rand -hex 24)"
 REDIS_PASSWORD="$(openssl rand -hex 24)"
@@ -64,13 +88,17 @@ curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
 curl -fsSL "$BASE_URL/Caddyfile" -o Caddyfile
 curl -fsSL "$BASE_URL/scripts/backup.sh" -o scripts/backup.sh
 curl -fsSL "$BASE_URL/scripts/restore.sh" -o scripts/restore.sh
-chmod 700 scripts/backup.sh scripts/restore.sh
+chmod 700 scripts/backup.sh scripts/restore.sh\nchmod 600 .env
 curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o "$TMP_DIR/admin.tar.gz" || die "无法下载官方管理端 $FRONTEND_VERSION 发布包"
 curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o "$TMP_DIR/user.tar.gz" || die "无法下载官方用户端 $FRONTEND_VERSION 发布包"
 printf '%s  %s\n' "$ADMIN_SHA256" "$TMP_DIR/admin.tar.gz" | sha256sum -c - || die "管理端发布包 SHA-256 校验失败"
 printf '%s  %s\n' "$USER_SHA256" "$TMP_DIR/user.tar.gz" | sha256sum -c - || die "用户端发布包 SHA-256 校验失败"
-tar -tzf "$TMP_DIR/admin.tar.gz" >/dev/null || die "管理端发布包损坏"
-tar -tzf "$TMP_DIR/user.tar.gz" >/dev/null || die "用户端发布包损坏"
+for archive in "$TMP_DIR/admin.tar.gz" "$TMP_DIR/user.tar.gz"; do
+  tar -tzf "$archive" >/dev/null || die "前端发布包损坏：$archive"
+  if tar -tzf "$archive" | awk 'BEGIN{bad=0} /^\\//{bad=1} {n=split($0,a,"/"); for(i=1;i<=n;i++) if(a[i]=="..") bad=1} END{exit bad?0:1}'; then
+    die "前端发布包包含不安全路径，拒绝解压"
+  fi
+done
 tar -xzf "$TMP_DIR/admin.tar.gz" -C web/admin
 tar -xzf "$TMP_DIR/user.tar.gz" -C web/user
 [[ -s web/admin/index.html && -s web/user/index.html ]] || die "前端发布包缺少 index.html，停止部署"
