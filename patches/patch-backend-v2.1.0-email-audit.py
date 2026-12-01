@@ -238,4 +238,9 @@ replace_once(
 \t}
 }'''
 )
+replace_once(
+    "internal/module/platform/entity/log/encoding_test.go",
+    '''	"message":             "{\"client_ip\":\"203.0.113.7\",\"user_agent\":\"RiskClient/1.0\",\"actor_id\":9,\"ip_country_code\":\"SG\",\"ip_country\":\"Singapore\",\"ip_region\":\"Central\",\"ip_city\":\"Singapore\",\"ip_asn\":13335,\"ip_as_organization\":\"Cloudflare\",\"to\":\"[REDACTED]\",\"subject\":\"verify\",\"content\":{\"email_type\":\"verify\",\"redacted\":true},\"platform\":\"smtp\",\"template\":\"[REDACTED]\",\"status\":1}",''',
+    '''	"message":             "{\"client_ip\":\"203.0.113.7\",\"user_agent\":\"RiskClient/1.0\",\"actor_id\":9,\"ip_country_code\":\"SG\",\"ip_country\":\"Singapore\",\"ip_region\":\"Central\",\"ip_city\":\"Singapore\",\"ip_asn\":13335,\"ip_as_organization\":\"Cloudflare\",\"to\":\"user@example.com\",\"subject\":\"verify\",\"content\":{\"email_type\":\"verify\"},\"platform\":\"smtp\",\"template\":\"[REDACTED]\",\"status\":1}",'''
+)
 print("Applied email audit patch to backend v2.1.0 source.")
