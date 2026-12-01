@@ -18,15 +18,10 @@ trap 'rm -rf "$tmp"' EXIT
 tar -tzf "$ARCHIVE" >/dev/null || die "invalid config archive"
 tar -xzf "$ARCHIVE" -C "$tmp"
 [[ -f "$tmp/config/.env" && -f "$tmp/config/compose.yaml" && -f "$tmp/config/etc/ppanel.yaml" ]] || die "archive missing required config files"
-# Replace the deployment metadata first so the database is restored using the backup's credentials and image configuration.
-cp "$tmp/config/.env" "$INSTALL_DIR/.env"
-cp "$tmp/config/compose.yaml" "$INSTALL_DIR/compose.yaml"
-cp "$tmp/config/Caddyfile" "$INSTALL_DIR/Caddyfile"
-rm -rf "${INSTALL_DIR:?}/etc" "${INSTALL_DIR:?}/web"
-cp -a "$tmp/config/etc" "$INSTALL_DIR/etc"
-cp -a "$tmp/config/web" "$INSTALL_DIR/web"
-chmod 600 "$INSTALL_DIR/.env" "$INSTALL_DIR/etc/ppanel.yaml"
-chown 65532:65532 "$INSTALL_DIR/etc/ppanel.yaml"
+# Validate the PostgreSQL custom-format dump before stopping services.
+docker compose exec -T postgres true >/dev/null 2>&1 || true
+docker run --rm --network host -v "$DUMP:/backup.dump:ro" postgres:16 pg_restore --list /backup.dump >/dev/null || die "invalid PostgreSQL dump"
+cp "$DUMP" "$tmp/restore.dump"
 cd "$INSTALL_DIR"
 docker compose down
 docker compose up -d postgres
@@ -36,8 +31,25 @@ for _ in {1..60}; do
   sleep 2
 done
 [[ "$ready" -eq 1 ]] || die "PostgreSQL did not become ready"
-docker compose exec -T postgres dropdb -U ppanel --if-exists ppanel
-docker compose exec -T postgres createdb -U ppanel -O ppanel ppanel
-docker compose exec -T postgres pg_restore -U ppanel -d ppanel --no-owner --no-privileges < "$tmp/restore.dump"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+old_db="ppanel_before_restore_$stamp"
+docker compose exec -T postgres dropdb -U ppanel --if-exists ppanel_restore
+docker compose exec -T postgres createdb -U ppanel -O ppanel ppanel_restore
+docker compose exec -T postgres pg_restore -U ppanel -d ppanel_restore --no-owner --no-privileges --exit-on-error < "$tmp/restore.dump"
+# Swap only after the staged restore has completed successfully. Keep the old DB for rollback.
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d postgres -c "ALTER DATABASE ppanel RENAME TO $old_db"
+if ! docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d postgres -c "ALTER DATABASE ppanel_restore RENAME TO ppanel"; then
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d postgres -c "ALTER DATABASE $old_db RENAME TO ppanel" || true
+  die "database swap failed; original database was retained"
+fi
+# Apply the matching deployment files only after the database swap succeeds.
+cp "$tmp/config/.env" "$INSTALL_DIR/.env"
+cp "$tmp/config/compose.yaml" "$INSTALL_DIR/compose.yaml"
+cp "$tmp/config/Caddyfile" "$INSTALL_DIR/Caddyfile"
+rm -rf "${INSTALL_DIR:?}/etc" "${INSTALL_DIR:?}/web"
+cp -a "$tmp/config/etc" "$INSTALL_DIR/etc"
+cp -a "$tmp/config/web" "$INSTALL_DIR/web"
+chmod 600 "$INSTALL_DIR/.env" "$INSTALL_DIR/etc/ppanel.yaml"
+chown 65532:65532 "$INSTALL_DIR/etc/ppanel.yaml"
 docker compose up -d
-echo "Restore commands completed. Verify /readyz, Caddy TLS, admin login and critical business workflows before returning service to users."
+echo "Restore commands completed. Original database retained as $old_db. Verify /readyz, Caddy TLS, admin login and critical business workflows before returning service to users." Verify /readyz, Caddy TLS, admin login and critical business workflows before returning service to users."
