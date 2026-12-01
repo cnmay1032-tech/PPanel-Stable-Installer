@@ -8,11 +8,14 @@ die(){ echo "错误：$*" >&2; exit 1; }
 [[ "${ID:-}" == debian && ( "${VERSION_ID%%.*}" == 12 || "${VERSION_ID%%.*}" == 13 ) ]] || die "仅支持 Debian 12 / Debian 13"
 [[ "$(uname -m)" == x86_64 || "$(uname -m)" == aarch64 ]] || die "当前架构仅支持 amd64 / arm64"
 
-echo "========== PPanel 生产稳定版安装 =========="
-SERVER_TAG=lts
+echo "========== PPanel 稳定版安装候选 =========="
+SERVER_TAG=1.21.7
 FRONTEND_VERSION=v1.24.0
-echo "后端固定使用官方 LTS 通道；前端固定使用官方正式版 $FRONTEND_VERSION。"
-echo "生产模式不开放 latest、beta、nightly 或自定义版本。"
+ADMIN_SHA256=be51d988e65354faae6ec2e80c2c7232626289f12f5fc9b19d5b694d43930094
+USER_SHA256=63ce0ff391b664c8213aca48674fbb41ef0c17f2e3a26a39f6e63bce46ce9810
+echo "后端固定版本：$SERVER_TAG（官方 README 说明 LTS 标签目前固定在此版本）"
+echo "前端固定版本：$FRONTEND_VERSION（校验官方 Release SHA-256）"
+echo "不使用 latest、beta、nightly 或滚动标签。"
 
 echo
 read -r -p "主域名（例如 example.com，需已解析到本服务器）: " DOMAIN
@@ -29,10 +32,11 @@ read -r -p "确认开始安装？[y/N] " confirm
 command -v curl >/dev/null || { apt-get update; apt-get install -y curl ca-certificates; }
 command -v openssl >/dev/null || { apt-get update; apt-get install -y openssl; }
 command -v tar >/dev/null || { apt-get update; apt-get install -y tar; }
+command -v sha256sum >/dev/null || { apt-get update; apt-get install -y coreutils; }
 command -v docker >/dev/null || { apt-get update; apt-get install -y ca-certificates curl; curl -fsSL https://get.docker.com | sh; }
 docker compose version >/dev/null 2>&1 || die "需要 Docker Compose v2"
 command -v getent >/dev/null || die "缺少 getent 命令"
-for host in "admin.$DOMAIN" "user.$DOMAIN" "api.$DOMAIN"; do
+for host in "$ADMIN_DOMAIN" "$USER_DOMAIN" "$API_DOMAIN"; do
   getent ahosts "$host" >/dev/null || die "$host 尚未解析，请先设置 DNS A/AAAA 记录"
 done
 if command -v ss >/dev/null 2>&1; then
@@ -61,12 +65,13 @@ curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
 curl -fsSL "$BASE_URL/Caddyfile" -o Caddyfile
 curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-admin-web-with-api.tar.gz" -o "$TMP_DIR/admin.tar.gz" || die "无法下载官方管理端 $FRONTEND_VERSION 发布包"
 curl -fL --retry 3 --retry-delay 2 "https://github.com/perfect-panel/frontend/releases/download/$FRONTEND_VERSION/ppanel-user-web-with-api.tar.gz" -o "$TMP_DIR/user.tar.gz" || die "无法下载官方用户端 $FRONTEND_VERSION 发布包"
+printf '%s  %s\n' "$ADMIN_SHA256" "$TMP_DIR/admin.tar.gz" | sha256sum -c - || die "管理端发布包 SHA-256 校验失败"
+printf '%s  %s\n' "$USER_SHA256" "$TMP_DIR/user.tar.gz" | sha256sum -c - || die "用户端发布包 SHA-256 校验失败"
 tar -tzf "$TMP_DIR/admin.tar.gz" >/dev/null || die "管理端发布包损坏"
 tar -tzf "$TMP_DIR/user.tar.gz" >/dev/null || die "用户端发布包损坏"
 tar -xzf "$TMP_DIR/admin.tar.gz" -C web/admin
 tar -xzf "$TMP_DIR/user.tar.gz" -C web/user
 [[ -s web/admin/index.html && -s web/user/index.html ]] || die "前端发布包缺少 index.html，停止部署"
-
 
 touch etc/ppanel.yaml
 chown 65532:65532 etc/ppanel.yaml
@@ -74,6 +79,9 @@ chmod 600 etc/ppanel.yaml
 cat > Caddyfile <<EOF
 $ADMIN_DOMAIN {
   encode zstd gzip
+  handle_path /api/* {
+    reverse_proxy ppanel:8080
+  }
   handle /v1/* {
     reverse_proxy ppanel:8080
   }
@@ -88,6 +96,9 @@ $ADMIN_DOMAIN {
 }
 $USER_DOMAIN {
   encode zstd gzip
+  handle_path /api/* {
+    reverse_proxy ppanel:8080
+  }
   handle /v1/* {
     reverse_proxy ppanel:8080
   }
@@ -102,9 +113,16 @@ $USER_DOMAIN {
 }
 $API_DOMAIN {
   encode zstd gzip
-  reverse_proxy ppanel:8080
+  handle_path /api/* {
+    reverse_proxy ppanel:8080
+  }
+  handle {
+    reverse_proxy ppanel:8080
+  }
 }
 EOF
+
+docker compose config --quiet || die "Compose 配置校验失败"
 docker compose pull
 docker compose up -d
 echo "等待后端就绪..."
