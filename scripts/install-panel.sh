@@ -111,7 +111,16 @@ tar -xzf "$TMP_DIR/user.tar.gz" -C web/user
 printf '%s\n' "$FRONTEND_VERSION" > web/admin/version.lock
 printf '%s\n' "$FRONTEND_VERSION" > web/user/version.lock
 
-touch etc/ppanel.yaml
+# Pre-seed the public browser origins while leaving AccessSecret empty.
+# The official backend completes this file from PPANEL_DB / PPANEL_REDIS on
+# first boot, generates JwtAuth.AccessSecret, and preserves AllowedOrigins.
+cat > etc/ppanel.yaml <<'EOF'
+AllowedOrigins:
+  - "https://admin.258158.xyz"
+  - "https://jokercloud.258158.xyz"
+JwtAuth:
+  AccessSecret: ""
+EOF
 chown 65532:65532 etc/ppanel.yaml
 chmod 600 etc/ppanel.yaml
 curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml
