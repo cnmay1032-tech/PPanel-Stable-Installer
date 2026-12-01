@@ -41,8 +41,17 @@ touch etc/ppanel.yaml; chown 65532:65532 etc/ppanel.yaml; chmod 600 etc/ppanel.y
 docker compose pull
 docker compose up -d
 echo "等待后端健康检查..."
-for i in $(seq 1 60); do state="$(docker inspect -f '{{.State.Health.Status}}' ppanel-server 2>/dev/null || true)"; [[ "$state" == healthy ]] && break; sleep 5; done
+ready=0
+for i in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then ready=1; break; fi
+  sleep 5
+done
 docker compose ps
+if [[ "$ready" -eq 1 ]]; then
+  echo "后端就绪检查通过。"
+else
+  echo "后端尚未通过 /readyz；请检查：docker compose logs --tail=100 ppanel"
+fi
 echo "后端地址：http://服务器IP:8080"
 echo "首次管理员凭据请查看：docker logs ppanel-server"
 echo "安装目录：$INSTALL_DIR"
