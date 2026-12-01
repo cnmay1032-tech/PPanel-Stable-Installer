@@ -26,7 +26,7 @@ echo "管理端/用户端：$FRONTEND_VERSION"
 echo "管理端：https://$ADMIN_DOMAIN"
 echo "API：https://$API_DOMAIN"
 echo "用户端：https://$USER_DOMAIN"
-echo "说明：官方 2.1.0 Docker Hub 标签尚未发布；本安装器使用官方 Release 二进制构建本机镜像，不使用旧版镜像。"
+echo "说明：固定官方 v2.1.0 源码，应用邮件日志安全补丁后编译本机镜像。"
 read -r -p "确认在全新服务器安装？输入 INSTALL： " answer
 [[ "$answer" == INSTALL ]] || exit 0
 
