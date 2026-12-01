@@ -72,7 +72,7 @@ replace_once(
 \t\t\t\t}).Marshal()
 \t\t\t},
 \t\t\tsecrets: []string{"123456", "private template"},
-			riskMetadata: []string{"person@example.com", "Hello person@example.com", "Rendered message body"}},'''
+			riskMetadata: []string{"person@example.com", "Hello person@example.com", "Rendered message body"},'''
 )
 replace_once(
     "internal/module/platform/entity/log/log_test.go",
