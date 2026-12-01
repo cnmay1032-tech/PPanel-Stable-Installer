@@ -145,7 +145,7 @@ jobs:
         run: |
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U ppanel -d ppanel -c "CREATE TABLE ci_restore_probe (value text NOT NULL); INSERT INTO ci_restore_probe VALUES ('backup-restore-ok');"
           sudo env PPANEL_INSTALL_DIR="$GITHUB_WORKSPACE" PPANEL_BACKUP_DIR="$GITHUB_WORKSPACE/backups" bash scripts/backup.sh
-          sudo bash -c 'cd "$GITHUB_WORKSPACE/backups" && sha256sum -c ./*.sha256'
+          sudo bash -c "cd '$GITHUB_WORKSPACE/backups' && sha256sum -c ./*.sha256"
           dump="$(sudo find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.dump' -print -quit)"
           archive="$(sudo find "$GITHUB_WORKSPACE/backups" -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -s "$dump" && test -s "$archive"
