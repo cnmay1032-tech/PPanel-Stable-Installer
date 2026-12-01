@@ -1,0 +1,6 @@
+.env
+*.bak
+db/
+cache/
+postgres-data/
+redis-data/
