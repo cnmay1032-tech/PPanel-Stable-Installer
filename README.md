@@ -76,7 +76,7 @@ docker logs ppanel-server
 
 GitHub Actions 针对后端 v2.1.0（应用邮件日志补丁后构建）+ 前端 v1.25.1 执行：
 - Bash 语法、ShellCheck、Debian 12/13 兼容性；
-- amd64/arm64 下载官方后端 Release 二进制并校验 SHA-256，构建容器镜像，连接 PostgreSQL/Redis 并检查 `/readyz`、`/healthz`；
+- amd64/arm64 从固定官方 v2.1.0 源码应用补丁，运行邮件日志单元测试并构建容器镜像；启动后端并连接 PostgreSQL/Redis，检查 `/readyz`、`/healthz`；
 - 下载官方 1.25.1 管理端/用户端包并校验 SHA-256；
 - Caddy 配置校验，管理端、用户端静态文件交付及 API 反向代理；
 - PostgreSQL 备份、SHA-256、恢复和探针数据完整性。
